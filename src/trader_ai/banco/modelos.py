@@ -1,0 +1,308 @@
+"""Tabelas do banco (SQLAlchemy 2, estilo tipado com Mapped).
+
+Dois grupos com regras diferentes de escrita:
+- COLETA: dados de fontes externas. Upsert idempotente por chave única (regra 5), então o
+  papel da aplicação pode fazer UPDATE nelas.
+- HISTÓRICO: execuções, notas, carteiras, alertas, decisões. Só INSERT (regra 3). O papel da
+  aplicação não tem permissão de UPDATE nem DELETE: o banco recusa, não só o código.
+"""
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    MetaData,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# Nomes previsíveis para constraints: migrações conseguem referenciá-las e o Alembic
+# não gera nomes aleatórios diferentes em cada banco.
+CONVENCAO_NOMES = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+Json = dict[str, Any]
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=CONVENCAO_NOMES)
+    type_annotation_map = {  # noqa: RUF012 (atributo de classe exigido pelo SQLAlchemy)
+        # NUMERIC sem precisão fixa guarda o decimal exato que a fonte publicou.
+        Decimal: Numeric(),
+        Json: JSONB,
+        datetime: DateTime(timezone=True),
+        uuid.UUID: UUID(as_uuid=True),
+    }
+
+
+def _agora() -> Mapped[datetime]:
+    return mapped_column(server_default=func.now())
+
+
+def _id() -> Mapped[int]:
+    return mapped_column(BigInteger, primary_key=True, autoincrement=True)
+
+
+def _execucao_fk() -> Mapped[uuid.UUID]:
+    return mapped_column(ForeignKey("execucoes.execucao_id"), index=True)
+
+
+# =====================================================================
+# COLETA (upsert idempotente)
+# =====================================================================
+
+
+class Ativo(Base):
+    __tablename__ = "ativos"
+    ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
+    nome: Mapped[str]
+    setor: Mapped[str]
+    subsetor: Mapped[str | None]
+    segmento: Mapped[str | None]
+    is_small_cap: Mapped[bool]
+    liquidez_media: Mapped[Decimal | None]
+    atualizado_em: Mapped[datetime] = _agora()
+
+
+class SerieMacro(Base):
+    __tablename__ = "series_macro"
+    indicador: Mapped[str] = mapped_column(String(40), primary_key=True)
+    data: Mapped[date] = mapped_column(Date, primary_key=True)
+    valor: Mapped[Decimal]
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
+class PrecoDiario(Base):
+    __tablename__ = "precos_diarios"
+    ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
+    data: Mapped[date] = mapped_column(Date, primary_key=True)
+    fechamento: Mapped[Decimal]
+    fechamento_ajustado: Mapped[Decimal | None]  # calculado a partir dos proventos
+    dividendos: Mapped[Decimal] = mapped_column(server_default=text("0"))
+    volume_financeiro: Mapped[Decimal | None]  # necessário para o filtro de liquidez (ADTV)
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
+class BenchmarkDiario(Base):
+    __tablename__ = "benchmarks_diarios"
+    indice: Mapped[str] = mapped_column(String(12), primary_key=True)
+    data: Mapped[date] = mapped_column(Date, primary_key=True)
+    valor: Mapped[Decimal]
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
+class CotaDiaria(Base):
+    """Derivada dos preços: pode ser recalculada, por isso aceita upsert."""
+
+    __tablename__ = "cota_diaria"
+    carteira_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("carteiras.carteira_id"), primary_key=True
+    )
+    data: Mapped[date] = mapped_column(Date, primary_key=True)
+    valor_cota: Mapped[Decimal]
+    retorno_dia: Mapped[Decimal]
+
+
+# =====================================================================
+# HISTÓRICO (append-only)
+# =====================================================================
+
+
+class Execucao(Base):
+    __tablename__ = "execucoes"
+    execucao_id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=func.gen_random_uuid()
+    )
+    data: Mapped[datetime] = _agora()
+    tipo: Mapped[str] = mapped_column(String(20))
+    modelo_llm: Mapped[str | None]
+    versao_prompts: Mapped[str | None]
+    config_json: Mapped[Json]  # cópia integral da config usada (regra 4)
+    contexto_macro_json: Mapped[Json | None]
+
+    __table_args__ = (CheckConstraint("tipo IN ('completa', 'parcial', 'diaria')", name="tipo"),)
+
+
+class MatrizSensibilidade(Base):
+    """Cópia versionada da matriz do config, para consulta em SQL."""
+
+    __tablename__ = "matriz_sensibilidade"
+    versao_config: Mapped[str] = mapped_column(String(20), primary_key=True)
+    setor: Mapped[str] = mapped_column(String(60), primary_key=True)
+    fator: Mapped[str] = mapped_column(String(40), primary_key=True)
+    sensibilidade: Mapped[int] = mapped_column(SmallInteger)
+    descricao: Mapped[str | None]
+
+    __table_args__ = (CheckConstraint("sensibilidade BETWEEN -2 AND 2", name="faixa"),)
+
+
+class Cenario(Base):
+    __tablename__ = "cenarios"
+    id: Mapped[int] = _id()
+    execucao_id: Mapped[uuid.UUID] = _execucao_fk()
+    cenario: Mapped[str] = mapped_column(String(12))
+    horizonte_meses: Mapped[int] = mapped_column(SmallInteger)
+    variaveis_json: Mapped[Json]
+    probabilidade: Mapped[Decimal]
+    gatilhos_json: Mapped[Json | None]
+
+    __table_args__ = (
+        UniqueConstraint("execucao_id", "cenario", "horizonte_meses"),
+        CheckConstraint("cenario IN ('pessimista', 'base', 'otimista')", name="cenario"),
+        CheckConstraint("probabilidade BETWEEN 0 AND 1", name="probabilidade"),
+    )
+
+
+class NotaAgente(Base):
+    __tablename__ = "notas_agentes"
+    id: Mapped[int] = _id()
+    execucao_id: Mapped[uuid.UUID] = _execucao_fk()
+    ticker: Mapped[str] = mapped_column(ForeignKey("ativos.ticker"))
+    agente: Mapped[str] = mapped_column(String(30))
+    nota_pess: Mapped[Decimal]
+    nota_base: Mapped[Decimal]
+    nota_otim: Mapped[Decimal]
+    nota_calculada: Mapped[Decimal | None]  # preenchida pelo código, não pela IA
+    ajuste_ia: Mapped[int] = mapped_column(SmallInteger)
+    confianca: Mapped[Decimal]
+    justificativa: Mapped[str] = mapped_column(Text)
+    fontes_json: Mapped[Json]
+    saida_json: Mapped[Json]  # saída completa do agente, como validada pelo contrato
+
+    __table_args__ = (
+        UniqueConstraint("execucao_id", "ticker", "agente"),
+        CheckConstraint("ajuste_ia BETWEEN -3 AND 3", name="ajuste"),
+        CheckConstraint("confianca BETWEEN 0 AND 1", name="confianca"),
+        CheckConstraint(
+            "nota_pess BETWEEN 1 AND 10 AND nota_base BETWEEN 1 AND 10 "
+            "AND nota_otim BETWEEN 1 AND 10",
+            name="notas",
+        ),
+    )
+
+
+class Carteira(Base):
+    """Sem data_fim: o fim de uma carteira é o data_inicio da seguinte (evita UPDATE)."""
+
+    __tablename__ = "carteiras"
+    carteira_id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=func.gen_random_uuid()
+    )
+    execucao_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("execucoes.execucao_id"), index=True
+    )
+    tipo: Mapped[str] = mapped_column(String(10))
+    data_inicio: Mapped[date] = mapped_column(Date)
+    criado_em: Mapped[datetime] = _agora()
+
+    __table_args__ = (CheckConstraint("tipo IN ('ia', 'usuario')", name="tipo"),)
+
+
+class PosicaoCarteira(Base):
+    __tablename__ = "posicoes_carteira"
+    id: Mapped[int] = _id()
+    carteira_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("carteiras.carteira_id"))
+    ticker: Mapped[str] = mapped_column(String(12))
+    peso_alvo: Mapped[Decimal]
+    preco_referencia: Mapped[Decimal | None]
+    score_final: Mapped[Decimal | None]
+
+    __table_args__ = (
+        UniqueConstraint("carteira_id", "ticker"),
+        CheckConstraint("peso_alvo BETWEEN 0 AND 1", name="peso"),
+    )
+
+
+class AlertaValidacao(Base):
+    __tablename__ = "alertas_validacao"
+    id: Mapped[int] = _id()
+    execucao_id: Mapped[uuid.UUID] = _execucao_fk()
+    carteira_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("carteiras.carteira_id"))
+    ticker: Mapped[str | None] = mapped_column(String(12))
+    severidade: Mapped[str] = mapped_column(String(10))
+    mensagem: Mapped[str] = mapped_column(Text)
+    criado_em: Mapped[datetime] = _agora()
+
+    __table_args__ = (
+        CheckConstraint("severidade IN ('info', 'atencao', 'critico')", name="severidade"),
+    )
+
+
+class SugestaoOrdem(Base):
+    __tablename__ = "sugestoes_ordem"
+    sugestao_id: Mapped[int] = _id()
+    execucao_id: Mapped[uuid.UUID] = _execucao_fk()
+    ticker: Mapped[str] = mapped_column(String(12))
+    acao: Mapped[str] = mapped_column(String(10))
+    peso_atual: Mapped[Decimal]
+    peso_alvo: Mapped[Decimal]
+    motivo: Mapped[str] = mapped_column(Text)
+    parecer_validador: Mapped[str | None] = mapped_column(String(10))
+
+    __table_args__ = (
+        CheckConstraint(
+            "acao IN ('comprar', 'vender', 'aumentar', 'reduzir', 'manter')", name="acao"
+        ),
+        CheckConstraint("parecer_validador IN ('aprova', 'questiona', 'reprova')", name="parecer"),
+    )
+
+
+class DecisaoUsuario(Base):
+    """Decisão sobre uma sugestão. Nova decisão = nova linha; vale a mais recente."""
+
+    __tablename__ = "decisoes_usuario"
+    id: Mapped[int] = _id()
+    sugestao_id: Mapped[int] = mapped_column(ForeignKey("sugestoes_ordem.sugestao_id"), index=True)
+    decisao: Mapped[str] = mapped_column(String(10))
+    comentario: Mapped[str | None] = mapped_column(Text)
+    decidido_em: Mapped[datetime] = _agora()
+
+    __table_args__ = (
+        CheckConstraint("decisao IN ('aceita', 'recusada', 'adiada')", name="decisao"),
+    )
+
+
+class TransacaoUsuario(Base):
+    """Sem FK para ativos: você pode ter ativos fora do universo coberto pelo sistema."""
+
+    __tablename__ = "transacoes_usuario"
+    id: Mapped[int] = _id()
+    data: Mapped[date] = mapped_column(Date)
+    ticker: Mapped[str] = mapped_column(String(12))
+    qtd: Mapped[Decimal]  # positiva = compra, negativa = venda
+    preco: Mapped[Decimal]
+    custos: Mapped[Decimal] = mapped_column(server_default=text("0"))
+    registrado_em: Mapped[datetime] = _agora()
+
+    __table_args__ = (
+        CheckConstraint("qtd <> 0", name="qtd"),
+        CheckConstraint("preco > 0", name="preco"),
+    )
+
+
+TABELAS_COLETA = frozenset(
+    {"ativos", "series_macro", "precos_diarios", "benchmarks_diarios", "cota_diaria"}
+)
+TABELAS_HISTORICO = frozenset(Base.metadata.tables) - TABELAS_COLETA

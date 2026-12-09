@@ -120,11 +120,20 @@ uv run ruff check --fix         # lint
 uv run ruff format              # formatação
 uv run mypy                     # tipos (strict)
 uv run lint-imports             # fronteiras dos módulos
-uv run pytest                   # testes
+uv run pytest                   # testes (os de banco são pulados sem .env)
+uv run --env-file .env pytest   # testes incluindo banco (cada teste cria e apaga um banco temporário)
 uv run pre-commit run --all-files  # tudo que o commit roda
 uv run trader validar-config    # valida os YAMLs de config/ (exit 1 se inválidos)
 docker compose up -d --wait     # Postgres 18 de dev (exige .env; copie de .env.example)
 docker compose down             # para o banco (dados ficam no volume; -v apaga)
+uv run --env-file .env alembic upgrade head      # aplica migrações (usa DATABASE_URL_ADMIN)
+uv run --env-file .env alembic revision --autogenerate -m "..."  # nova migração: REVISAR o arquivo
+uv run --env-file .env alembic check             # modelos e banco em sincronia?
 ```
+
+Banco: três papéis. `trader` (dono, só migrações), `trader_app` (pipeline: INSERT em tudo,
+UPDATE só nas tabelas de coleta, nunca DELETE) e `trader_leitura` (dashboard: só SELECT).
+Os papéis com login são criados por `docker/postgres-init/01-papeis.sh`; os GRANTs ficam nas
+migrações. Mudou permissão ou tabela? Nova migração, com os GRANTs da tabela nova.
 
 CI (`.github/workflows/ci.yml`) roda `uv sync --locked`, ruff check, ruff format --check, mypy, lint-imports e pytest.

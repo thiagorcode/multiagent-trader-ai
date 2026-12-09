@@ -6,8 +6,11 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 # Dependências de execução entram quando a tarefa que precisa delas chegar (F1.2 em diante).
 dependencies = [
+    "alembic>=1.20.1",
+    "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",
+    "sqlalchemy>=2.1.10",
 ]
 
 # Comando de terminal: `uv run trader ...` chama trader_ai.cli:main
@@ -29,6 +32,10 @@ src = ["src", "tests"]
 # I: ordem de imports · B: bugbear (armadilhas comuns) · UP: sintaxe moderna
 # SIM: simplificações · RUF: regras do próprio ruff
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Migrações são geradas pelo Alembic: linhas longas de DDL são aceitáveis.
+"migracoes/versions/*" = ["E501"]
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
@@ -68,6 +75,15 @@ type = "forbidden"
 source_modules = ["trader_ai.config", "trader_ai.interfaces"]
 forbidden_modules = [
     "trader_ai.coletor", "trader_ai.calculo", "trader_ai.agentes", "trader_ai.carteira",
+    "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli", "trader_ai.banco",
+]
+
+[[tool.importlinter.contracts]]
+name = "banco não depende de coleta, núcleo nem dashboard"
+type = "forbidden"
+source_modules = ["trader_ai.banco"]
+forbidden_modules = [
+    "trader_ai.coletor", "trader_ai.calculo", "trader_ai.agentes", "trader_ai.carteira",
     "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli",
 ]
 
@@ -77,7 +93,7 @@ type = "forbidden"
 source_modules = ["trader_ai.calculo"]
 forbidden_modules = [
     "trader_ai.coletor", "trader_ai.agentes", "trader_ai.carteira",
-    "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli",
+    "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli", "trader_ai.banco",
     "sqlalchemy", "psycopg", "httpx", "requests", "streamlit", "google", "anthropic",
 ]
 
@@ -87,7 +103,7 @@ type = "forbidden"
 source_modules = ["trader_ai.carteira"]
 forbidden_modules = [
     "trader_ai.coletor", "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli",
-    "sqlalchemy", "psycopg", "httpx", "requests", "streamlit",
+    "trader_ai.banco", "sqlalchemy", "psycopg", "httpx", "requests", "streamlit",
 ]
 
 [[tool.importlinter.contracts]]
@@ -96,7 +112,8 @@ type = "forbidden"
 source_modules = ["trader_ai.agentes"]
 forbidden_modules = [
     "trader_ai.coletor", "trader_ai.carteira", "trader_ai.performance",
-    "trader_ai.dashboard", "trader_ai.cli", "sqlalchemy", "psycopg", "streamlit",
+    "trader_ai.dashboard", "trader_ai.cli", "trader_ai.banco", "sqlalchemy", "psycopg",
+    "streamlit",
 ]
 
 [[tool.importlinter.contracts]]

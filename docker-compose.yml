@@ -10,12 +10,17 @@ services:
       # Sem valor padrão de propósito: sem .env, o compose recusa subir com mensagem clara.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env (copie de .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-trader}
+      # Senhas dos papéis da aplicação, usadas pelo script em docker/postgres-init.
+      TRADER_APP_PASSWORD: ${TRADER_APP_PASSWORD:?defina TRADER_APP_PASSWORD no .env}
+      TRADER_LEITURA_PASSWORD: ${TRADER_LEITURA_PASSWORD:?defina TRADER_LEITURA_PASSWORD no .env}
     ports:
       # 127.0.0.1: o banco só aceita conexões desta máquina, não da rede local.
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       # Postgres 18+: montar em /var/lib/postgresql (o PGDATA fica em 18/docker dentro dele).
       - pgdata:/var/lib/postgresql
+      # Scripts executados só na 1ª inicialização (volume vazio): criam os papéis com login.
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       # "Saudável" = aceita conexões. O `--wait` do compose espera por isto.
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]

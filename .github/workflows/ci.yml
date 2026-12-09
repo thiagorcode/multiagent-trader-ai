@@ -19,6 +19,33 @@ jobs:
     name: lint, tipos e testes
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
+    # Postgres descartável, só para os testes. As senhas abaixo NÃO são segredos: valem
+    # para um container que existe só durante este job e não é acessível de fora.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: trader
+          POSTGRES_PASSWORD: ci-admin
+          POSTGRES_DB: trader
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U trader -d trader"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+
+    env:
+      PGHOST: localhost
+      PGPASSWORD: ci-admin
+      POSTGRES_USER: trader
+      POSTGRES_DB: trader
+      TRADER_APP_PASSWORD: ci-app
+      TRADER_LEITURA_PASSWORD: ci-leitura
+      DATABASE_URL_ADMIN: postgresql+psycopg://trader:ci-admin@localhost:5432/trader
+      DATABASE_URL: postgresql+psycopg://trader_app:ci-app@localhost:5432/trader
+      DATABASE_URL_LEITURA: postgresql+psycopg://trader_leitura:ci-leitura@localhost:5432/trader
+      EXIGIR_BANCO: "1" # sem banco, os testes de banco FALHAM em vez de serem pulados
+
     steps:
       # Ações fixadas por SHA do commit (e não pela tag): uma tag pode ser movida
       # para outro código; um SHA, não. Protege contra ataque à cadeia de suprimentos.
@@ -43,6 +70,9 @@ jobs:
 
       - name: Fronteiras dos módulos (import-linter)
         run: uv run lint-imports
+
+      - name: Criar papéis do banco (mesmo script do docker compose)
+        run: bash docker/postgres-init/01-papeis.sh
 
       - name: Testes (pytest)
         run: uv run pytest
