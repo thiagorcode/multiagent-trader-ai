@@ -15,6 +15,7 @@ from trader_ai.interfaces.dados import (
 from trader_ai.interfaces.fontes import (
     ErroFonte,
     FonteBalancos,
+    FonteIndisponivel,
     FonteMacro,
     FontePrecos,
     FonteProventos,
@@ -26,6 +27,7 @@ __all__ = [
     "Cotacao",
     "ErroFonte",
     "FonteBalancos",
+    "FonteIndisponivel",
     "FonteMacro",
     "FontePrecos",
     "FonteProventos",

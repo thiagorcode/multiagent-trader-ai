@@ -22,6 +22,10 @@ class ErroFonte(Exception):
     """A fonte falhou de forma que novas tentativas não resolvem (ex.: resposta inválida)."""
 
 
+class FonteIndisponivel(ErroFonte):
+    """A fonte continuou falhando (rede, timeout, 5xx) depois de todas as novas tentativas."""
+
+
 class IndicadorNaoSuportado(ErroFonte):
     """A fonte não publica o indicador pedido (ex.: pedir FED_FUNDS ao Banco Central)."""
 

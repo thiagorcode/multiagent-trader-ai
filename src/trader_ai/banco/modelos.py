@@ -302,6 +302,26 @@ class TransacaoUsuario(Base):
     )
 
 
+class Coleta(Base):
+    """Registro de cada coleta (F2.0): uma linha por fonte x alvo x execução. Append-only."""
+
+    __tablename__ = "coletas"
+    id: Mapped[int] = _id()
+    fonte: Mapped[str] = mapped_column(String(60))
+    alvo: Mapped[str] = mapped_column(String(60))  # ex.: indicador "selic_meta"
+    inicio: Mapped[date | None] = mapped_column(Date)  # período pedido à fonte
+    fim: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10))
+    linhas_recebidas: Mapped[int] = mapped_column(server_default=text("0"))
+    linhas_novas: Mapped[int] = mapped_column(server_default=text("0"))
+    linhas_alteradas: Mapped[int] = mapped_column(server_default=text("0"))  # revisões da fonte
+    duracao_ms: Mapped[int]
+    mensagem: Mapped[str | None] = mapped_column(Text)
+    iniciado_em: Mapped[datetime]
+
+    __table_args__ = (CheckConstraint("status IN ('sucesso', 'erro')", name="status"),)
+
+
 TABELAS_COLETA = frozenset(
     {"ativos", "series_macro", "precos_diarios", "benchmarks_diarios", "cota_diaria"}
 )

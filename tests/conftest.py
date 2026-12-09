@@ -18,7 +18,7 @@ from sqlalchemy import create_engine, make_url, text
 
 from tests.banco.apoio import BancoTeste
 
-RAIZ = Path(__file__).parents[2]
+RAIZ = Path(__file__).parents[1]
 
 
 def _variaveis() -> tuple[str, str, str]:

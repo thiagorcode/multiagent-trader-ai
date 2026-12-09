@@ -124,6 +124,7 @@ uv run pytest                   # testes (os de banco são pulados sem .env)
 uv run --env-file .env pytest   # testes incluindo banco (cada teste cria e apaga um banco temporário)
 uv run pre-commit run --all-files  # tudo que o commit roda
 uv run trader validar-config    # valida os YAMLs de config/ (exit 1 se inválidos)
+uv run --env-file .env trader coletar-macro      # séries do BCB (SGS) -> banco, incremental
 docker compose up -d --wait     # Postgres 18 de dev (exige .env; copie de .env.example)
 docker compose down             # para o banco (dados ficam no volume; -v apaga)
 uv run --env-file .env alembic upgrade head      # aplica migrações (usa DATABASE_URL_ADMIN)

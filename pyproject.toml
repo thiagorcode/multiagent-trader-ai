@@ -7,6 +7,7 @@ requires-python = ">=3.12,<3.13"
 # Dependências de execução entram quando a tarefa que precisa delas chegar (F1.2 em diante).
 dependencies = [
     "alembic>=1.20.1",
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.4",

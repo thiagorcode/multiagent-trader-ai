@@ -17,7 +17,10 @@ class IndicadorMacro(StrEnum):
     SELIC_META = "selic_meta"  # % a.a., vigente no dia
     CDI_DIARIO = "cdi_diario"  # % ao dia
     IPCA_MENSAL = "ipca_mensal"  # variação % no mês
-    USD_BRL = "usd_brl"  # PTAX venda, R$ por US$
+    USD_BRL = "usd_brl"  # dólar comercial, venda, R$ por US$
+    IBC_BR = "ibc_br"  # índice de atividade, dessazonalizado
+    CONCESSOES_CREDITO = "concessoes_credito"  # R$ milhões no mês, total
+    INADIMPLENCIA = "inadimplencia"  # % da carteira de crédito com atraso > 90 dias
     FED_FUNDS = "fed_funds"  # % a.a. (FRED)
     TREASURY_10A = "treasury_10a"  # % a.a. (FRED)
 
