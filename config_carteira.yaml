@@ -1,0 +1,186 @@
+# =====================================================================
+# CONFIGURAÇÃO DA CARTEIRA RECOMENDADA — v0.1 (rascunho para revisão)
+# Hoje: um arquivo único. Depois: uma linha por usuário no banco
+# (tabela perfis_usuario, coluna JSONB), com versionamento.
+# Toda execução grava uma cópia desta config junto do snapshot.
+# Itens marcados com  # REVISAR  são sugestões para você decidir.
+# =====================================================================
+
+versao_config: "0.1"
+usuario_id: "default"
+
+# ---------------------------------------------------------------------
+# 1. PERFIL DO INVESTIDOR
+# ---------------------------------------------------------------------
+perfil:
+  horizonte_anos: 5                  # REVISAR
+  tolerancia_risco: moderada         # conservadora | moderada | arrojada
+  objetivo: crescimento_com_dividendos   # crescimento | dividendos | crescimento_com_dividendos
+  aporte_mensal_brl: 0               # usado na simulação por cotas
+  setores_excluidos: []              # ex.: ["Tabaco", "Jogos"]
+  tickers_excluidos: []
+
+# ---------------------------------------------------------------------
+# 2. REGRAS DA CARTEIRA
+# ---------------------------------------------------------------------
+carteira:
+  classes_permitidas: [acoes]        # futuramente: [acoes, fiis, etfs]
+  numero_ativos: { min: 10, max: 15 }
+  peso_por_ativo: { min: 0.03, max: 0.15 }
+  peso_max_por_setor: 0.30
+  small_caps:
+    peso_total_max: 0.20
+    peso_por_ativo_max: 0.05         # small cap tem mais risco → posição menor
+  banda_rebalanceamento: 0.05        # só sugere ajuste se desviar > 5 p.p. do alvo
+  custos_e_impostos: false           # gap 9 — desligado por enquanto
+
+# ---------------------------------------------------------------------
+# 3. UNIVERSO DE ATIVOS E LIQUIDEZ
+# ---------------------------------------------------------------------
+universo:
+  base: ["IBOV", "SMLL"]             # ações que fazem parte desses índices B3
+  liquidez:
+    # Volume financeiro médio diário (ADTV) dos últimos 3 meses
+    adtv_minimo_brl:
+      large_mid: 20000000            # R$ 20 mi/dia
+      small_cap: 3000000             # R$ 3 mi/dia   # REVISAR
+    janela_dias: 63
+  definicao_small_cap: "Ativo pertencente ao índice SMLL da B3"
+  historico_minimo_listagem_anos: 3  # evita IPOs sem histórico
+
+# ---------------------------------------------------------------------
+# 4. PESOS DOS CRITÉRIOS (somam 1.0)
+# ---------------------------------------------------------------------
+pesos:
+  padrao:
+    fundamentalista: 0.35   # qualidade e saúde financeira: motor do retorno longo
+    valuation:       0.25   # preço de entrada: segundo maior determinante
+    macro:           0.20   # no Brasil, ciclos de juros mexem muito com setores
+    geopolitica:     0.10   # relevante para exportadoras / commodities
+    comportamental:  0.10   # sentimento/fluxo: mais útil como alerta que como tese
+  small_cap:
+    fundamentalista: 0.35
+    valuation:       0.30   # assimetria de preço é a razão de ter small cap
+    macro:           0.15
+    geopolitica:     0.05
+    comportamental:  0.15   # fluxo e liquidez pesam mais em empresa pequena
+
+# Como as notas de cenário entram na nota do agente
+ponderacao_cenarios: { base: 0.60, otimista: 0.20, pessimista: 0.20 }
+
+# Confiança do agente puxa a nota para o neutro (5) quando é baixa:
+# nota_efetiva = 5 + (nota - 5) * confianca
+usar_ajuste_confianca: true
+
+# ---------------------------------------------------------------------
+# 5. VETOS (eliminam o ativo antes do ranking, independente da média)
+# ---------------------------------------------------------------------
+vetos:
+  nota_fundamentalista_min: 4
+  nota_cenario_pessimista_min: 3     # empresa que "quebra" no cenário ruim sai
+  divida_liquida_ebitda_max: 3.5     # não se aplica a bancos/seguradoras
+  prejuizo_em_anos_recentes: { anos: 4, max_anos_com_prejuizo: 2 }
+  eventos_desqualificantes:
+    - recuperacao_judicial
+    - parecer_auditoria_com_ressalva_ou_abstencao
+    - investigacao_cvm_relevante_em_aberto   # REVISAR
+
+# ---------------------------------------------------------------------
+# 6. MONTAGEM DOS PESOS NA CARTEIRA
+# ---------------------------------------------------------------------
+montagem:
+  score_minimo_para_entrar: 6.5
+  score_minimo_para_manter: 5.5          # histerese: evita entra-e-sai por oscilação pequena
+  diferenca_minima_para_troca: 1.0       # só troca A por B se score(B) - score(A) >= 1.0
+  metodo_peso: proporcional_ao_excesso   # peso ~ (score - 5), depois aplica limites
+  redistribuir_excesso_dos_limites: true
+  desempate: [nota_fundamentalista, liquidez]
+
+# ---------------------------------------------------------------------
+# 7. CADÊNCIA DE EXECUÇÃO
+# ---------------------------------------------------------------------
+cadencia:
+  mensal:
+    quando: "5º dia útil do mês"     # dados do mês anterior já consolidados
+    tipo: completa                   # todos os agentes
+  pos_copom:
+    quando: "dia útil seguinte ao comunicado do Copom"
+    tipo: parcial                    # refaz Cenários + Macro; recalcula score
+                                     # reaproveitando notas recentes dos demais
+  benchmarks: ["IBOV", "SMLL", "IDIV", "CDI"]
+  carteira_simulada_valor_inicial_brl: 100000
+
+# ---------------------------------------------------------------------
+# 8. AGENTES
+# ---------------------------------------------------------------------
+agentes:
+  - id: coletor            # NÃO é IA: busca dados e calcula indicadores
+  - id: cenarios           # monta base/otimista/pessimista com números
+  - id: macro
+  - id: geopolitica
+  - id: fundamentalista
+  - id: valuation
+  - id: comportamental
+  - id: criador            # combina notas, aplica vetos e limites
+  - id: validador_carteira # só notifica
+  - id: analista_ajustes   # compara com a carteira real do usuário
+  - id: validador_ordens   # advogado do diabo de cada compra/venda
+
+# ---------------------------------------------------------------------
+# 9. FATORES DE IMPACTO (o que os agentes Macro/Geo/Cenários acompanham)
+#    fonte = de onde o Coletor tira o número
+# ---------------------------------------------------------------------
+fatores:
+  brasil:
+    selic:            { indicador: "Meta Selic + curva DI futuro",     fonte: "BCB SGS / B3" }
+    inflacao:         { indicador: "IPCA, IPCA-15, expectativas Focus", fonte: "BCB SGS / Focus" }
+    cambio:           { indicador: "USD/BRL",                           fonte: "BCB SGS" }
+    fiscal:           { indicador: "Resultado primário, dívida bruta/PIB", fonte: "BCB / Tesouro" }
+    risco_pais:       { indicador: "CDS Brasil 5 anos",                 fonte: "mercado" }
+    atividade:        { indicador: "IBC-Br, PIB, produção industrial",  fonte: "BCB / IBGE" }
+    emprego_renda:    { indicador: "Desemprego PNAD, massa salarial",   fonte: "IBGE" }
+    credito:          { indicador: "Concessões, inadimplência, spread", fonte: "BCB" }
+    construcao:       { indicador: "INCC, captação poupança (SBPE)",    fonte: "FGV / BCB" }
+    energia_clima:    { indicador: "Nível dos reservatórios, PLD, La Niña/El Niño", fonte: "ONS / CCEE / NOAA" }
+    agro:             { indicador: "Soja, milho, boi, safra",           fonte: "CONAB / CEPEA" }
+    politica_regulacao: { indicador: "Novo governo 2027, reforma tributária (transição IBS/CBS), agências reguladoras", fonte: "notícias" }
+  mundo:
+    juros_eua:        { indicador: "Fed funds, Treasury 10 anos",      fonte: "FRED" }
+    dolar_global:     { indicador: "DXY",                               fonte: "mercado" }
+    china:            { indicador: "PIB, PMI, estímulos, setor imobiliário", fonte: "notícias / NBS" }
+    petroleo:         { indicador: "Brent",                             fonte: "mercado" }
+    minerio:          { indicador: "Minério de ferro 62%",              fonte: "mercado" }
+    celulose:         { indicador: "Preço BHKP China/Europa",           fonte: "mercado" }
+    apetite_risco:    { indicador: "VIX, fluxo estrangeiro na B3",      fonte: "CBOE / B3" }
+    comercio_global:  { indicador: "Tarifas, acordos, guerra comercial", fonte: "notícias" }
+    conflitos:        { indicador: "Oriente Médio, Rússia-Ucrânia → petróleo, fertilizantes, frete", fonte: "notícias" }
+    recessao_global:  { indicador: "PMIs EUA/Europa, curva de juros EUA", fonte: "FRED / S&P" }
+
+# ---------------------------------------------------------------------
+# 10. MATRIZ DE SENSIBILIDADE SETOR × FATOR  (−2 a +2)  — PONTO DE PARTIDA
+#     Leitura: +2 = fator SUBINDO ajuda muito; −2 = atrapalha muito.
+#     cambio = dólar subindo (real desvalorizando).
+#     Os agentes recebem isto pronto e só ajustam por empresa.
+# ---------------------------------------------------------------------
+matriz_sensibilidade:
+  colunas: [selic, ipca, cambio, atividade, china, petroleo, minerio, risco_fiscal]
+  setores:
+    Bancos:                  [ 1,  0,  0,  1,  0,  0,  0, -1]
+    Seguradoras:             [ 2,  0,  0,  1,  0,  0,  0,  0]
+    Petroleo_Gas:            [ 0,  0,  2,  0,  1,  2,  0, -1]
+    Mineracao:               [ 0,  0,  2,  0,  2,  0,  2,  0]
+    Siderurgia:              [-1,  0,  1,  1,  1,  0,  1, -1]
+    Papel_Celulose:          [-1,  0,  2,  0,  1,  0,  0,  0]
+    Agronegocio:             [-1,  0,  2,  0,  1, -1,  0,  0]
+    Energia_Eletrica:        [-1,  1, -1,  0,  0,  0,  0, -1]
+    Saneamento:              [-1,  1, -1,  0,  0,  0,  0, -1]
+    Construcao_Civil:        [-2, -1, -1,  2,  0,  0,  0, -2]
+    Shoppings_Propriedades:  [-2,  1, -1,  1,  0,  0,  0, -1]
+    Varejo:                  [-2, -2, -1,  2,  0,  0,  0, -2]
+    Saude:                   [-1, -1, -1,  1,  0,  0,  0, -1]
+    Educacao:                [-2, -1,  0,  1,  0,  0,  0, -1]
+    Locacao_Logistica:       [-2, -1, -1,  1,  0, -1,  0, -1]
+    Bens_de_Capital:         [-1,  0,  1,  1,  0,  0,  0,  0]
+    Telecom:                 [-1,  1, -1,  0,  0,  0,  0,  0]
+    Tecnologia:              [-2,  0,  0,  1,  0,  0,  0, -1]
+    Aereas:                  [-1, -1, -2,  2,  0, -2,  0, -1]

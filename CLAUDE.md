@@ -1,0 +1,109 @@
+# Carteira Recomendada Multiagente
+
+Sistema pessoal que monta uma carteira de ações de longo prazo da B3 (com small caps),
+sugere compras/vendas a partir da carteira real do usuário, guarda o histórico de cada
+recomendação e mede a performance contra Ibovespa, SMLL, IDIV e CDI.
+
+Uso pessoal. O sistema apoia a decisão e **nunca executa ordens**.
+
+## Documentação e tarefas (Notion)
+
+- Projeto e documentação: https://app.notion.com/p/431fd6f13a5181d58cb8d124804708f8
+- Tarefas: banco "Tarefas" do board Agile Programming, filtradas pelo projeto, prefixo F0.x a F8.x.
+  Cada tarefa tem "Pronto quando" (critérios de aceite) e "Depende de".
+- Ao concluir uma tarefa, conferir todos os itens de "Pronto quando" antes de considerá-la feita.
+
+## Modo de trabalho
+
+O autor está estudando arquitetura de software (experiência prévia com Node.js/TypeScript,
+iniciante em parte do ecossistema Python de dados).
+
+- Antes de implementar, explique o problema e a decisão (o que resolve, alternativas, limites).
+- Defina termos técnicos na primeira vez que aparecerem.
+- Explique cada comando e configuração relevante; não entregue só uma sequência para copiar.
+- Inclua um jeito de verificar o resultado e, quando seguro, um experimento de falha.
+- Aponte primeiro problemas de corretude, segurança e confiabilidade; depois melhorias.
+- Nunca diga que algo foi testado sem ter executado.
+- Responda em português; nomes técnicos em inglês quando forem padrão de mercado.
+
+## Arquitetura
+
+**Estilo:** monólito modular executado como pipeline em lote (pipes and filters).
+Sem microsserviços, filas ou Kubernetes: nenhum atributo de qualidade pede isso hoje.
+
+**Atributos de qualidade prioritários:** corretude, auditabilidade, reprodutibilidade,
+evolutividade, baixo custo de operação. Latência e escala têm prioridade baixa.
+
+**Fluxo:**
+Coleta → Cálculo → Filtros/Vetos → Cenários (IA) → 5 agentes de análise em paralelo (IA)
+→ Criador → Validador da carteira → Analista de ajustes → Validador de ordens → Snapshot
+
+**Módulos e fronteiras:**
+
+| Módulo | Responsabilidade | Pode depender de |
+|---|---|---|
+| `coletor` | Adaptadores das fontes (CVM, BCB, B3, FRED) | interfaces, banco |
+| `calculo` | Indicadores, valuation, nota setorial, réguas | nada externo (puro) |
+| `agentes` | Agentes ADK, contratos Pydantic, validação | interfaces (`ModeloIA`), calculo |
+| `carteira` | Criador, validadores, analista de ajustes, snapshot | calculo, agentes |
+| `performance` | Cotas, métricas | banco |
+| `dashboard` | Streamlit, **somente leitura** do banco | banco |
+
+O núcleo (`calculo`, `carteira`) não importa adaptadores. Fronteiras verificadas no CI (F1.4).
+
+## Regras invioláveis
+
+1. **O código calcula, a IA interpreta.** Nenhum agente busca ou inventa números. Recebe dados
+   prontos, ajusta a nota calculada dentro do limite (±2; Macro ±3) e justifica.
+2. **Toda saída de agente é validada** contra o contrato Pydantic: ajuste dentro do limite e
+   todo número citado existe na entrada. Falhou → nova tentativa → se falhar de novo, ativo
+   fica fora da execução com alerta.
+3. **Histórico só cresce (append-only).** Execuções, notas, carteiras e alertas nunca sofrem
+   UPDATE. Nova recomendação = nova versão.
+4. **Toda execução tem um `execucao_id`** e grava config, versão dos prompts e modelo usados.
+5. **Coletas são idempotentes** (upsert por chave única, ex.: ticker + data), com timeout e
+   novas tentativas com backoff exponencial.
+6. **Validadores só notificam**, nunca alteram a carteira. A decisão final é do usuário.
+7. **Segredos só em variáveis de ambiente.** Nunca commitar chaves; `.env` no .gitignore.
+8. **IA só roda para ativos que passaram nos filtros e vetos**, e há teto de custo por execução.
+9. **Sem extração de sites** como Status Invest ou Investidor10.
+
+## Stack
+
+- Python 3.12 · uv (dependências) · ruff (lint/format) · pytest · mypy
+- Google ADK (Python) com modelo Claude; `SequentialAgent` + `ParallelAgent`; `output_schema` Pydantic
+- Pydantic para config, réguas e contratos dos agentes
+- PostgreSQL (Docker Compose no desenvolvimento) · SQLAlchemy · Alembic · JSONB para campos flexíveis
+- pandas · Streamlit
+- Agendamento: cron ou GitHub Actions (mensal no 5º dia útil, pós-Copom D+1, diário)
+
+## Fontes de dados (todas gratuitas)
+
+| Dado | Fonte |
+|---|---|
+| Cotações históricas | Arquivo de séries históricas da B3 |
+| Dividendos / preço ajustado | Proventos (B3 ou bolsai grátis) — ponto mais difícil |
+| Balanços DFP/ITR, insiders | Portal de dados abertos da CVM |
+| Selic, IPCA, câmbio, crédito | API SGS do Banco Central |
+| Expectativas | Boletim Focus (API Olinda do BCB) |
+| Índices, composição, aluguel | Dados públicos da B3 |
+| Juros e macro dos EUA | FRED (chave gratuita) |
+| Conferência dos cálculos | bolsai, plano grátis |
+
+## Configuração
+
+- `config/config_carteira.yaml`: perfil, limites, pesos, vetos, cadência, fatores, matriz setor × fator
+- `config/rubricas_agentes.yaml`: réguas de nota de cada agente e contrato de saída
+- Itens marcados `# REVISAR` ainda dependem de decisão do usuário (tarefa F0.1)
+
+## Score (resumo)
+
+- nota do agente = 0,6 × base + 0,2 × otimista + 0,2 × pessimista
+- nota efetiva = 5 + (nota − 5) × confiança
+- score = Σ peso do critério × nota efetiva (pesos padrão ou small cap)
+- entra na carteira com score ≥ 6,5; sai abaixo de 5,5; troca só com +1 ponto
+- pesos ∝ (score − 5), com limites por ativo, setor e small cap, e redistribuição
+
+## Comandos
+
+(preencher na F1.1)

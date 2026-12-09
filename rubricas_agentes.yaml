@@ -1,0 +1,203 @@
+# =====================================================================
+# RÉGUAS DE NOTA DOS AGENTES — v0.1
+# Princípio: o que é número, o código (Python) calcula. O agente de IA
+# interpreta, ajusta dentro de limites e justifica. Nunca inventa dado.
+# Âncoras: 2 = ruim | 5 = neutro / na média | 8 = muito bom | 10 = excepcional
+# =====================================================================
+
+versao_rubricas: "0.1"
+
+# ---------------------------------------------------------------------
+# CONTRATO DE SAÍDA — todo agente de análise responde neste formato
+# ---------------------------------------------------------------------
+contrato_saida:
+  campos:
+    ticker: string
+    agente: string
+    notas_cenario: { pessimista: "1-10", base: "1-10", otimista: "1-10" }
+    nota_calculada: "número — preenchido pelo CÓDIGO, não pela IA"
+    ajuste_ia: "inteiro entre -2 e +2 (macro: -3 a +3) — o quanto a IA mexeu na nota calculada"
+    confianca: "0.0 a 1.0"
+    subcriterios: "lista {nome, valor, nota}"
+    justificativa: "até 5 frases, citando números recebidos"
+    riscos_principais: "lista curta"
+    fontes: "lista de ids de dados recebidos (ex.: dfp_2025, focus_2026-12-05)"
+  regras:
+    - "Se faltar dado essencial: confianca <= 0.4 e dizer o que faltou."
+    - "Todo número citado na justificativa precisa existir na entrada."
+    - "Ajuste fora do limite é rejeitado pelo código e o agente roda de novo."
+
+# ---------------------------------------------------------------------
+# 0. ESTRATEGISTA DE CENÁRIOS
+# ---------------------------------------------------------------------
+cenarios:
+  entrada: ["Focus (mediana)", "curva DI futuro", "fatores do config", "notícias recentes"]
+  saida_por_cenario:
+    horizontes_meses: [12, 36]
+    variaveis: [selic, ipca, usd_brl, pib, brent, minerio, fed_funds, risco_fiscal]
+    probabilidade: "pessimista + base + otimista = 1.0"
+    narrativa: "3 a 5 frases"
+    gatilhos: "o que faria migrar de cenário (ex.: 'IPCA 12m acima de X')"
+  regras:
+    - "Cenário base = Focus/curva. Desvio precisa de justificativa."
+    - "Pessimista e otimista devem ser plausíveis (já aconteceu algo parecido nos últimos 15 anos)."
+    - "Guardar os gatilhos: a execução pós-Copom verifica se algum disparou."
+
+# ---------------------------------------------------------------------
+# 1. FUNDAMENTALISTA — saúde financeira hoje e sob estresse
+# ---------------------------------------------------------------------
+fundamentalista:
+  empresas_nao_financeiras:
+    subcriterios:
+      rentabilidade:
+        peso: 0.25
+        metrica: "ROIC médio 3 anos"
+        faixas: { ">=20%": 9, "15-20%": 8, "10-15%": 6, "6-10%": 4, "<6%": 2 }
+      endividamento:
+        peso: 0.25
+        metrica: "Dívida líquida / EBITDA"
+        faixas: { "caixa líquido": 10, "<=1.0": 8, "1.0-2.0": 6, "2.0-3.0": 4, "3.0-3.5": 2, ">3.5": "VETO" }
+        complemento: "% da dívida atrelada ao CDI e prazo médio (dívida curta + CDI piora em Selic alta)"
+      margens:
+        peso: 0.20
+        metrica: "Margem EBIT vs mediana do setor + estabilidade (desvio-padrão 5 anos)"
+        ancoras: { 8: "acima da mediana e estável", 5: "na mediana", 2: "abaixo e volátil" }
+      crescimento:
+        peso: 0.15
+        metrica: "CAGR real (acima do IPCA) de receita e lucro, 5 anos"
+        faixas: { ">10%": 9, "5-10%": 7, "0-5%": 5, "negativo": 2 }
+      geracao_caixa:
+        peso: 0.15
+        metrica: "Fluxo de caixa operacional / lucro líquido, média 3 anos"
+        faixas: { ">1.0": 9, "0.8-1.0": 7, "0.5-0.8": 4, "<0.5": 2 }
+  bancos:
+    subcriterios:
+      rentabilidade: { peso: 0.30, metrica: "ROE médio 3 anos", faixas: { ">=20%": 9, "15-20%": 7, "10-15%": 5, "<10%": 2 } }
+      capital:       { peso: 0.25, metrica: "Índice de Basileia / capital principal vs mínimo regulatório", ancoras: { 8: "folga confortável", 2: "perto do mínimo" } }
+      inadimplencia: { peso: 0.25, metrica: "Inadimplência > 90 dias vs pares e tendência", ancoras: { 8: "abaixo dos pares e caindo", 2: "acima e subindo" } }
+      eficiencia:    { peso: 0.20, metrica: "Índice de eficiência", faixas: { "<40%": 9, "40-50%": 7, "50-60%": 4, ">60%": 2 } }
+  seguradoras:
+    subcriterios:
+      rentabilidade: { peso: 0.50, metrica: "ROE médio 3 anos" }
+      subscricao:    { peso: 0.50, metrica: "Índice combinado", faixas: { "<85%": 9, "85-95%": 7, "95-100%": 4, ">100%": 2 } }
+  teste_estresse:
+    descricao: "Recalcular dívida/EBITDA e cobertura de juros (EBIT / despesa financeira) usando a Selic e o PIB de cada cenário."
+    nota_pessimista: "Se a cobertura de juros cair abaixo de 1.5x no pessimista → nota pessimista <= 3 (aciona veto)."
+  dados_minimos: ["DFP 5 anos", "ITR últimos 4 trimestres", "composição da dívida (notas explicativas)"]
+
+# ---------------------------------------------------------------------
+# 2. VALUATION — o preço está bom?
+#    O agente propõe premissas; o CÓDIGO calcula o preço justo.
+# ---------------------------------------------------------------------
+valuation:
+  subcriterios:
+    margem_seguranca_dcf:
+      peso: 0.35
+      metodo: "DCF simplificado (5 anos + perpetuidade) ou Gordon para bancos/pagadoras estáveis"
+      premissas_ia: ["crescimento receita por cenário", "margem alvo", "capex/receita", "crescimento perpetuidade <= IPCA longo"]
+      taxa_desconto: "NTN-B longa (juro real) + prêmio de risco ação (5%) + IPCA esperado"
+      faixas_margem: { ">=40%": 10, "25-40%": 8, "10-25%": 6, "-10 a 10%": 5, "-25 a -10%": 3, "< -25%": 1 }
+    multiplo_vs_historico:
+      peso: 0.30
+      metrica: "Percentil do múltiplo atual nos últimos 5 anos (P/L ou EV/EBITDA; bancos: P/VP)"
+      faixas: { "<=20": 9, "20-40": 7, "40-60": 5, "60-80": 3, ">80": 1 }
+    multiplo_vs_pares:
+      peso: 0.20
+      metrica: "Desconto/prêmio vs mediana do setor, ajustado pela nota fundamentalista"
+      regra: "Empresa melhor que os pares pode negociar com prêmio sem perder nota."
+    rendimento_vs_renda_fixa:
+      peso: 0.15
+      metrica: "Earnings yield (1/PL) e dividend yield vs juro real da NTN-B"
+      ancoras: { 8: "earnings yield >= NTN-B real + 5 p.p.", 5: "+2 a +5 p.p.", 2: "abaixo de +2 p.p." }
+  alertas:
+    - "Barato demais (margem > 60%) costuma ser armadilha: exigir explicação do porquê o mercado discorda."
+    - "Resultado não recorrente distorce P/L: usar lucro ajustado quando houver."
+
+# ---------------------------------------------------------------------
+# 3. MACRO — nota do setor calculada, ajuste da empresa pela IA
+# ---------------------------------------------------------------------
+macro:
+  nota_setor_calculada:
+    formula: "5 + k * Σ (sensibilidade_setor_fator × choque_fator_no_cenário), limitada a 1..10"
+    choque_fator: "variação padronizada entre hoje e o cenário (ex.: Selic -2 p.p. = choque -1)"
+    k: 1.0    # calibrar depois
+  ajuste_empresa_ia:
+    limite: [-3, 3]
+    exemplos_validos:
+      - "Construtora de baixa renda (MCMV/FGTS) sofre menos com Selic: +2"
+      - "Receita dolarizada com dívida em reais: ganha mais com dólar alto que o setor: +1"
+      - "Dívida 100% CDI e curta: sofre mais com Selic alta que o setor: -2"
+  ancoras: { 8: "ciclo macro joga a favor nos 3 cenários", 5: "efeito misto", 2: "joga contra mesmo no cenário base" }
+
+# ---------------------------------------------------------------------
+# 4. GEOPOLÍTICA — exposição × risco ativo
+# ---------------------------------------------------------------------
+geopolitica:
+  exposicao_empresa: ["% receita externa", "% custos importados", "dependência de China", "setor regulado / risco de intervenção"]
+  riscos_ativos: "lista mantida pelo agente: {evento, probabilidade 12m, impacto por setor}"
+  ancoras:
+    8: "beneficiada por tendência em curso (ex.: demanda por commodity, realocação de cadeias)"
+    5: "negócio doméstico, pouco exposto"
+    2: "exposição direta a risco de alta probabilidade (tarifa, sanção, intervenção estatal)"
+
+# ---------------------------------------------------------------------
+# 5. COMPORTAMENTAL — o que o mercado e os insiders estão fazendo
+# ---------------------------------------------------------------------
+comportamental:
+  subcriterios:
+    insiders:   { peso: 0.30, fonte: "CVM — negociações de administradores e controladores", ancoras: { 8: "compras líquidas", 2: "vendas relevantes" } }
+    recompra:   { peso: 0.15, fonte: "fatos relevantes / programas de recompra", ancoras: { 8: "programa ativo e executado", 5: "nenhum" } }
+    aluguel:    { peso: 0.20, fonte: "B3 — empréstimo de ativos", ancoras: { 8: "aluguel baixo e caindo", 2: "aluguel alto e subindo (aposta vendida)" } }
+    momentum:   { peso: 0.20, metrica: "retorno 12 meses (excluindo o último) vs Ibovespa", ancoras: { 8: "positivo moderado", 5: "neutro", 3: "muito negativo", 2: "euforia: alta > 80% com múltiplo no topo" } }
+    sentimento: { peso: 0.15, fonte: "notícias e revisões de recomendação", nota: "peso baixo — ruído no curto prazo" }
+  observacao: "Para longo prazo este agente serve mais como alerta do que como tese."
+
+# ---------------------------------------------------------------------
+# 6. CRIADOR — determinístico + texto
+# ---------------------------------------------------------------------
+criador:
+  passos:
+    - "Aplicar vetos (config.vetos)"
+    - "nota_agente = 0.6 base + 0.2 otimista + 0.2 pessimista"
+    - "nota_efetiva = 5 + (nota_agente - 5) * confianca"
+    - "score = Σ peso_criterio × nota_efetiva (pesos padrão ou small_cap)"
+    - "Filtrar score >= score_minimo_para_entrar"
+    - "Peso ∝ (score - 5); aplicar limites por ativo, setor e small cap; redistribuir"
+  parte_ia: "Escrever a tese de cada ativo (3 frases) e o resumo da carteira. A IA NÃO muda pesos."
+
+# ---------------------------------------------------------------------
+# 7. VALIDADOR DA CARTEIRA — só notifica
+# ---------------------------------------------------------------------
+validador_carteira:
+  severidades: [info, atencao, critico]
+  checagens:
+    limites:        "Todos os limites do config respeitados?"
+    concentracao_fator: "Exposição ponderada da carteira a cada fator (Σ peso × sensibilidade). Alerta se |exposição| > 1.2 em qualquer fator — ex.: 5 setores diferentes, mas todos sofrem com Selic."
+    dados_velhos:   "Balanço com mais de 120 dias ou preço com mais de 3 dias."
+    incoerencia_agentes: "Diferença > 5 pontos entre agentes para o mesmo ativo, ou base 9 e pessimista 2."
+    justificativa:  "Números citados existem na entrada? Texto bate com a nota?"
+    mudanca_brusca: "Nota mudou > 3 pontos desde a última execução sem fato novo registrado."
+
+# ---------------------------------------------------------------------
+# 8. ANALISTA DE AJUSTES — sua carteira real vs carteira da IA
+# ---------------------------------------------------------------------
+analista_ajustes:
+  regras:
+    manter: "Ativo com score >= score_minimo_para_manter e desvio de peso dentro da banda."
+    vender: "Veto acionado OU score < score_minimo_para_manter."
+    reduzir_aumentar: "Desvio de peso maior que a banda."
+    trocar: "Só se score(novo) - score(atual) >= diferenca_minima_para_troca."
+    ativo_fora_do_universo: "Ativo seu que o sistema não cobre → 'sem opinião', nunca 'vender'."
+  saida: "{ticker, acao: comprar|vender|aumentar|reduzir|manter, peso_atual, peso_alvo, motivo}"
+
+# ---------------------------------------------------------------------
+# 9. VALIDADOR DE ORDENS — debate a favor × contra
+# ---------------------------------------------------------------------
+validador_ordens:
+  formato: "Um agente defende a ordem, outro ataca; um terceiro julga."
+  perguntas_obrigatorias:
+    venda: "A tese quebrou (fundamento mudou) ou só o preço caiu? Queda de preço com fundamento intacto melhora o valuation."
+    compra: "O que precisa dar errado para essa compra perder dinheiro? Isso está no cenário pessimista?"
+    ambas: "A decisão depende de um único agente? Se sim, rebaixar confiança."
+  parecer: [aprova, questiona, reprova]
+  regra_final: "O parecer nunca executa nada. Você decide e a decisão fica registrada."
