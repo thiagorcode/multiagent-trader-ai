@@ -106,4 +106,18 @@ O núcleo (`calculo`, `carteira`) não importa adaptadores. Fronteiras verificad
 
 ## Comandos
 
-(preencher na F1.1)
+Código em `src/trader_ai/<módulo>/`, testes em `tests/`, config em `config/`.
+
+```bash
+uv sync                         # instala projeto + ferramentas de dev (Python 3.12 via .python-version)
+uv run pre-commit install       # liga os hooks no git commit (uma vez por clone)
+uv run ruff check --fix         # lint
+uv run ruff format              # formatação
+uv run mypy                     # tipos (strict)
+uv run pytest                   # testes
+uv run pre-commit run --all-files  # tudo que o commit roda
+docker compose up -d --wait     # Postgres 18 de dev (exige .env; copie de .env.example)
+docker compose down             # para o banco (dados ficam no volume; -v apaga)
+```
+
+CI (`.github/workflows/ci.yml`) roda `uv sync --locked`, ruff check, ruff format --check, mypy e pytest.

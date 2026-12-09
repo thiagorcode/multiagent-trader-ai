@@ -1,0 +1,36 @@
+# Hooks rodados a cada `git commit` (instale com: uv run pre-commit install).
+# Rodar em tudo manualmente: uv run pre-commit run --all-files
+repos:
+  # Verificações genéricas de higiene, mantidas pelo projeto pre-commit.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+      - id: detect-private-key # barra commit de chave privada (regra 7: segredos fora do git)
+      - id: check-merge-conflict
+
+  # ruff e mypy como hooks LOCAIS: usam a versão travada no uv.lock,
+  # a mesma que o CI usa. Assim pre-commit e CI não divergem.
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --frozen ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: mypy
+        name: mypy
+        entry: uv run --frozen mypy
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false # mypy lê os caminhos do pyproject.toml

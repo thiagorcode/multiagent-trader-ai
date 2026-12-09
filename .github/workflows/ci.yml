@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Menor privilégio: o job só lê o código. Nenhum segredo é exposto a lint e testes.
+permissions:
+  contents: read
+
+# Um novo push no mesmo branch cancela a execução anterior, que ficou obsoleta.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualidade:
+    name: lint, tipos e testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Ações fixadas por SHA do commit (e não pela tag): uma tag pode ser movida
+      # para outro código; um SHA, não. Protege contra ataque à cadeia de suprimentos.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # --locked: falha se o uv.lock não bater com o pyproject.toml,
+      # em vez de resolver versões novas em silêncio. O Python 3.12 vem do .python-version.
+      - name: Instalar dependências
+        run: uv sync --locked
+
+      - name: Lint (ruff check)
+        run: uv run ruff check --output-format=github
+
+      - name: Formatação (ruff format)
+        run: uv run ruff format --check
+
+      - name: Tipos (mypy)
+        run: uv run mypy
+
+      - name: Testes (pytest)
+        run: uv run pytest
