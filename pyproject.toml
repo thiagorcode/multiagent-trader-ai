@@ -47,9 +47,81 @@ plugins = ["pydantic.mypy"]
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261206",
+]
+
+# ---------------------------------------------------------------- import-linter
+# Fronteiras dos módulos (tabela do CLAUDE.md) como contratos verificados no pre-commit e no CI.
+# Rodar: uv run lint-imports.  `cli` é a raiz de composição: pode importar tudo.
+[tool.importlinter]
+root_package = "trader_ai"
+include_external_packages = true  # permite proibir bibliotecas externas (ex.: sqlalchemy)
+
+[[tool.importlinter.contracts]]
+name = "Base (config, interfaces) não depende de nenhum módulo do projeto"
+type = "forbidden"
+source_modules = ["trader_ai.config", "trader_ai.interfaces"]
+forbidden_modules = [
+    "trader_ai.coletor", "trader_ai.calculo", "trader_ai.agentes", "trader_ai.carteira",
+    "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "calculo é puro: sem outros módulos e sem I/O (banco, HTTP, IA, UI)"
+type = "forbidden"
+source_modules = ["trader_ai.calculo"]
+forbidden_modules = [
+    "trader_ai.coletor", "trader_ai.agentes", "trader_ai.carteira",
+    "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli",
+    "sqlalchemy", "psycopg", "httpx", "requests", "streamlit", "google", "anthropic",
+]
+
+[[tool.importlinter.contracts]]
+name = "carteira (núcleo) não importa adaptadores nem banco"
+type = "forbidden"
+source_modules = ["trader_ai.carteira"]
+forbidden_modules = [
+    "trader_ai.coletor", "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli",
+    "sqlalchemy", "psycopg", "httpx", "requests", "streamlit",
+]
+
+[[tool.importlinter.contracts]]
+name = "agentes dependem só de interfaces, calculo e config"
+type = "forbidden"
+source_modules = ["trader_ai.agentes"]
+forbidden_modules = [
+    "trader_ai.coletor", "trader_ai.carteira", "trader_ai.performance",
+    "trader_ai.dashboard", "trader_ai.cli", "sqlalchemy", "psycopg", "streamlit",
+]
+
+[[tool.importlinter.contracts]]
+name = "coletor (adaptadores) não depende do núcleo"
+type = "forbidden"
+source_modules = ["trader_ai.coletor"]
+forbidden_modules = [
+    "trader_ai.calculo", "trader_ai.agentes", "trader_ai.carteira",
+    "trader_ai.performance", "trader_ai.dashboard", "trader_ai.cli", "streamlit",
+]
+
+[[tool.importlinter.contracts]]
+name = "performance não depende de coleta, núcleo nem dashboard"
+type = "forbidden"
+source_modules = ["trader_ai.performance"]
+forbidden_modules = [
+    "trader_ai.coletor", "trader_ai.calculo", "trader_ai.agentes", "trader_ai.carteira",
+    "trader_ai.dashboard", "trader_ai.cli", "httpx", "requests", "streamlit",
+]
+
+[[tool.importlinter.contracts]]
+name = "dashboard só lê: não coleta, não calcula, não chama IA"
+type = "forbidden"
+source_modules = ["trader_ai.dashboard"]
+forbidden_modules = [
+    "trader_ai.coletor", "trader_ai.calculo", "trader_ai.agentes", "trader_ai.carteira",
+    "trader_ai.performance", "trader_ai.cli", "httpx", "requests", "google", "anthropic",
 ]

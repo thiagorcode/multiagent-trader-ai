@@ -4,7 +4,16 @@ import importlib
 
 import pytest
 
-MODULOS = ["coletor", "calculo", "agentes", "carteira", "performance", "dashboard"]
+MODULOS = [
+    "config",
+    "interfaces",
+    "coletor",
+    "calculo",
+    "agentes",
+    "carteira",
+    "performance",
+    "dashboard",
+]
 
 
 @pytest.mark.parametrize("modulo", MODULOS)

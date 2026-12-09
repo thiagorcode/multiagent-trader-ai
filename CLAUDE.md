@@ -49,7 +49,12 @@ Coleta → Cálculo → Filtros/Vetos → Cenários (IA) → 5 agentes de análi
 | `performance` | Cotas, métricas | banco |
 | `dashboard` | Streamlit, **somente leitura** do banco | banco |
 
-O núcleo (`calculo`, `carteira`) não importa adaptadores. Fronteiras verificadas no CI (F1.4).
+Base compartilhada: `config` (modelos Pydantic dos YAMLs) e `interfaces` (portas `FonteMacro`,
+`FontePrecos`, `FonteProventos`, `FonteBalancos`, `ModeloIA` + objetos de valor). Não dependem
+de nenhum outro módulo; todos podem depender delas. `cli` é a raiz de composição.
+
+O núcleo (`calculo`, `carteira`) não importa adaptadores. Fronteiras verificadas por import-linter
+(contratos em `pyproject.toml`, `uv run lint-imports`) no pre-commit e no CI.
 
 ## Regras invioláveis
 
@@ -114,6 +119,7 @@ uv run pre-commit install       # liga os hooks no git commit (uma vez por clone
 uv run ruff check --fix         # lint
 uv run ruff format              # formatação
 uv run mypy                     # tipos (strict)
+uv run lint-imports             # fronteiras dos módulos
 uv run pytest                   # testes
 uv run pre-commit run --all-files  # tudo que o commit roda
 uv run trader validar-config    # valida os YAMLs de config/ (exit 1 se inválidos)
@@ -121,4 +127,4 @@ docker compose up -d --wait     # Postgres 18 de dev (exige .env; copie de .env.
 docker compose down             # para o banco (dados ficam no volume; -v apaga)
 ```
 
-CI (`.github/workflows/ci.yml`) roda `uv sync --locked`, ruff check, ruff format --check, mypy e pytest.
+CI (`.github/workflows/ci.yml`) roda `uv sync --locked`, ruff check, ruff format --check, mypy, lint-imports e pytest.

@@ -1,0 +1,54 @@
+"""Portas de entrada de dados. Cada fonte concreta (BCB, B3, CVM, FRED) é um adaptador em
+`coletor` que satisfaz um destes Protocols. O núcleo só conhece as portas.
+
+Protocol = tipagem estrutural (como `interface` em TypeScript): o adaptador não precisa
+herdar daqui; basta ter os métodos com as mesmas assinaturas. O mypy confere.
+"""
+
+from collections.abc import Sequence
+from datetime import date
+from typing import Protocol
+
+from trader_ai.interfaces.dados import (
+    Cotacao,
+    IndicadorMacro,
+    LinhaDemonstrativo,
+    PontoMacro,
+    Provento,
+)
+
+
+class ErroFonte(Exception):
+    """A fonte falhou de forma que novas tentativas não resolvem (ex.: resposta inválida)."""
+
+
+class IndicadorNaoSuportado(ErroFonte):
+    """A fonte não publica o indicador pedido (ex.: pedir FED_FUNDS ao Banco Central)."""
+
+
+class FonteMacro(Protocol):
+    def suporta(self) -> frozenset[IndicadorMacro]:
+        """Indicadores que esta fonte sabe buscar."""
+        ...
+
+    def serie(self, indicador: IndicadorMacro, inicio: date, fim: date) -> Sequence[PontoMacro]:
+        """Pontos do indicador entre `inicio` e `fim` (inclusive), em ordem de data."""
+        ...
+
+
+class FontePrecos(Protocol):
+    def cotacoes(self, inicio: date, fim: date) -> Sequence[Cotacao]:
+        """Cotações diárias de todos os ativos no período."""
+        ...
+
+
+class FonteProventos(Protocol):
+    def proventos(self, ticker: str, inicio: date, fim: date) -> Sequence[Provento]:
+        """Proventos e eventos societários do ativo com data-com no período."""
+        ...
+
+
+class FonteBalancos(Protocol):
+    def demonstrativos(self, ano: int, trimestral: bool) -> Sequence[LinhaDemonstrativo]:
+        """Demonstrativos do ano: DFP (anual) ou ITR (trimestral)."""
+        ...

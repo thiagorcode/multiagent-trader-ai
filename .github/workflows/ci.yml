@@ -41,5 +41,8 @@ jobs:
       - name: Tipos (mypy)
         run: uv run mypy
 
+      - name: Fronteiras dos módulos (import-linter)
+        run: uv run lint-imports
+
       - name: Testes (pytest)
         run: uv run pytest

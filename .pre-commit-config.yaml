@@ -34,3 +34,9 @@ repos:
         language: system
         types_or: [python, pyi]
         pass_filenames: false # mypy lê os caminhos do pyproject.toml
+      - id: import-linter
+        name: fronteiras dos módulos (import-linter)
+        entry: uv run --frozen lint-imports
+        language: system
+        types_or: [python, pyi, toml]
+        pass_filenames: false
