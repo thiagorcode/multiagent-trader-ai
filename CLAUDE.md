@@ -116,6 +116,7 @@ uv run ruff format              # formatação
 uv run mypy                     # tipos (strict)
 uv run pytest                   # testes
 uv run pre-commit run --all-files  # tudo que o commit roda
+uv run trader validar-config    # valida os YAMLs de config/ (exit 1 se inválidos)
 docker compose up -d --wait     # Postgres 18 de dev (exige .env; copie de .env.example)
 docker compose down             # para o banco (dados ficam no volume; -v apaga)
 ```

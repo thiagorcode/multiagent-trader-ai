@@ -5,7 +5,14 @@ description = "Carteira recomendada multiagente de ações da B3 (uso pessoal, n
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 # Dependências de execução entram quando a tarefa que precisa delas chegar (F1.2 em diante).
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+]
+
+# Comando de terminal: `uv run trader ...` chama trader_ai.cli:main
+[project.scripts]
+trader = "trader_ai.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14"]
@@ -35,6 +42,8 @@ addopts = ["--strict-markers", "--import-mode=importlib"]
 python_version = "3.12"
 strict = true
 files = ["src", "tests"]
+# Ensina ao mypy as regras do Pydantic (campos frozen, tipos no construtor).
+plugins = ["pydantic.mypy"]
 
 [dependency-groups]
 dev = [
@@ -42,4 +51,5 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
 ]
