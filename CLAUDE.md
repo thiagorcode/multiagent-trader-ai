@@ -9,17 +9,44 @@ Uso pessoal. O sistema apoia a decisão e **nunca executa ordens**.
 ## Documentação e tarefas (Notion)
 
 - Projeto e documentação: https://app.notion.com/p/431fd6f13a5181d58cb8d124804708f8
-- Tarefas: banco "Tarefas" do board Agile Programming, filtradas pelo projeto, prefixo F0.x a F8.x.
+- Tarefas: banco "Tarefas" do board Agile Programming, filtradas pelo projeto, prefixo F0.x a F9.x.
   Cada tarefa tem "Pronto quando" (critérios de aceite) e "Depende de".
 - Ao concluir uma tarefa, conferir todos os itens de "Pronto quando" antes de considerá-la feita.
 
 ## Fluxo de cada tarefa (agentes em `.claude/agents/`)
 
-1. Explicar o problema e a decisão; implementar com testes e experimento de falha.
+1. Explicar o problema e a decisão; implementar com testes e experimento de falha. Tarefas médias
+   e grandes vão para o agente **`backend`**, que para e devolve dúvidas (convenção, fonte nova,
+   regra inviolável); a sessão principal responde ou leva ao usuário e retoma o mesmo agente.
 2. **`code-reviewer`** revisa todo o código escrito antes de dizer que a tarefa está pronta ou de
    commitar. Achados 🔴 são corrigidos e revisados de novo; os achados vão para o usuário.
-3. **`notion-tarefas`** atualiza a tarefa no Notion, recebendo o que foi feito e a evidência
+3. **`critico`** avalia a tarefa (critérios com evidência, definições, dado real, atalhos, riscos
+   para frente). A sessão principal faz a triagem de cada achado (corrigir, adiar, descartar).
+   - **Modo supervisionado** (atual): mostrar achados + triagem ao usuário antes de alterar algo.
+   - **Modo autônomo**: depois de 3 tarefas seguidas em que o usuário aceitou a triagem sem mudar.
+   - **Sempre perguntar**, mesmo no autônomo: convenção/definição, fonte de dado nova, regra
+     inviolável, apagar dado, mudar "Pronto quando".
+   - Cada rodada vai para `.claude/critico-rodadas.md` (tarefa, achados, triagem, veredito do usuário).
+4. **`notion-tarefas`** atualiza a tarefa no Notion, recebendo o que foi feito e a evidência
    (comandos rodados, resultados, commit). Ele é o único que edita tarefas no Notion.
+
+## Git (branches, commits e a trava da main)
+
+- **`develop`** é a branch de integração. Toda tarefa nasce dela: `git switch develop` e
+  `git switch -c fX.Y-nome-curto`.
+- Os agentes (sessão principal e `backend`) **podem commitar** na branch da tarefa sem pedir, com
+  as checagens passando (o pre-commit roda sozinho), em commits pequenos por assunto.
+- **Merge na `develop`** (`git merge --no-ff fX.Y-...`) só depois do `code-reviewer` sem 🔴 e da
+  triagem do `critico`. Quem faz o merge é a sessão principal (ou o `backend`, se ela pedir).
+- **`main` é protegida**: nenhum agente faz checkout, commit, merge, reset ou push nela. A
+  promoção `develop` → `main` é só do usuário, via PR no GitHub. Travas (testadas):
+  - hook `reference-transaction`: recusa qualquer alteração de `refs/heads/main` local;
+  - hook `pre-push`: recusa push para `main`;
+  - `.claude/settings.json`: nega `git checkout/switch main`, `push ... main`, `branch -f main`.
+  O usuário libera de propósito com `PERMITIR_MAIN=1 git ...` (agentes nunca usam isso).
+- Push: só quando o usuário pedir (para `develop` ou branches de tarefa; nunca `main`).
+- Agentes em paralelo não podem dividir a mesma pasta em branches diferentes: rode um por vez ou
+  use worktree (`isolation: "worktree"` no Agent).
 
 ## Modo de trabalho
 
@@ -124,6 +151,7 @@ Código em `src/trader_ai/<módulo>/`, testes em `tests/`, config em `config/`.
 ```bash
 uv sync                         # instala projeto + ferramentas de dev (Python 3.12 via .python-version)
 uv run pre-commit install       # liga os hooks no git commit (uma vez por clone)
+./scripts/instalar-travas-git.sh  # trava da main: hooks reference-transaction e pre-push (uma vez por clone)
 uv run ruff check --fix         # lint
 uv run ruff format              # formatação
 uv run mypy                     # tipos (strict)
@@ -131,12 +159,14 @@ uv run lint-imports             # fronteiras dos módulos
 uv run pytest                   # testes (os de banco são pulados sem .env)
 uv run --env-file .env pytest   # testes incluindo banco (cada teste cria e apaga um banco temporário)
 uv run pre-commit run --all-files  # tudo que o commit roda
-uv run trader validar-config    # valida os YAMLs de config/ (exit 1 se inválidos)
+uv run trader validar-config    # valida os YAMLs de config/, incl. bancos_ifdata.yaml (exit 1 se inválidos)
 uv run --env-file .env trader coletar-macro      # séries do BCB (SGS) -> banco, incremental
 uv run --env-file .env trader coletar-focus      # expectativas do Focus (mediana) -> banco
 uv run --env-file .env trader coletar-precos     # cotações B3 (COTAHIST anual), 5 anos, por ano
 uv run --env-file .env trader coletar-indices    # carteira do dia de IBOV, SMLL e IDIV
-uv run --env-file .env trader coletar-balancos   # DFP (5 anos) e ITR (2 anos) da CVM, ~10 min na 1ª vez
+uv run --env-file .env trader coletar-balancos   # DFP (6 anos) e ITR (2 anos) da CVM, ~10 min na 1ª vez
+uv run --env-file .env trader coletar-cadastro   # cadastro da CVM: setor de cada empresa
+uv run --env-file .env trader coletar-prudencial # IF.data/BCB: Basileia, capital principal, inadimplência > 90d, 8 trimestres
 docker compose up -d --wait     # Postgres 18 de dev (exige .env; copie de .env.example)
 docker compose down             # para o banco (dados ficam no volume; -v apaga)
 uv run --env-file .env alembic upgrade head      # aplica migrações (usa DATABASE_URL_ADMIN)
