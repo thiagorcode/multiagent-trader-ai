@@ -69,7 +69,7 @@ def test_montar_universo(
     _preparar(banco.engine("admin"))
     monkeypatch.setenv("DATABASE_URL", banco.url_app)
 
-    assert main(["montar-universo"]) == 0
+    assert main(["montar-universo", "--listagem", "precos"]) == 0
     saida = capsys.readouterr().out
     assert "universo: 2 ativos (carteira de 2026-12-15) · small caps: 1" in saida
     assert "gravados em ativos: 2 novos, 0 alterados, 0 iguais" in saida
@@ -95,10 +95,10 @@ def test_montar_universo(
         ("PETR4", "Petroleo_Gas", False, pytest.approx(30_000_000), True, None, None),
     ]
 
-    # rodar de novo não muda nada; com a listagem do FCA, NOVA3 muda a data e segue excluída
-    assert main(["montar-universo"]) == 0
+    # rodar de novo não muda nada; com a listagem do FCA (padrão), NOVA3 muda a data e segue fora
+    assert main(["montar-universo", "--listagem", "precos"]) == 0
     assert "0 novos, 0 alterados, 2 iguais" in capsys.readouterr().out
-    assert main(["montar-universo", "--listagem", "fca"]) == 0
+    assert main(["montar-universo"]) == 0  # padrão: listagem do FCA
     assert "0 novos, 2 alterados, 0 iguais" in capsys.readouterr().out  # muda a fonte e a data
     with banco.engine("leitura").connect() as c:
         desde = c.execute(text("SELECT listado_desde FROM ativos WHERE ticker='NOVA3'")).scalar()

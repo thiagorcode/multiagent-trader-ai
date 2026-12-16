@@ -183,9 +183,14 @@ def _montar_universo(args: argparse.Namespace) -> int:
             raise ErroFonte("sem preços no banco: rode coletar-precos")
 
         def listado_desde(t: str) -> date | None:
+            # FCA (sobrevive a troca de código); sem data lá, 1º pregão em precos_diarios.
             # shortcut: precos_diarios só cobre ~5 anos; basta para o mínimo de 3 anos da config.
-            if args.listagem == "fca" and (cod := codigos.get(t)) and cod.inicio_listagem:
-                return cod.inicio_listagem
+            if args.listagem == "fca":
+                ligacao = cadastro.cnpj_por_ticker.get(t)
+                if ligacao and ligacao.inicio_listagem:
+                    return ligacao.inicio_listagem
+                if (cod := codigos.get(t)) and cod.inicio_listagem:
+                    return cod.inicio_listagem
             return primeira.get(t)
 
         return montar_universo(
@@ -374,8 +379,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--listagem",
         choices=["precos", "fca"],
-        default="precos",
-        help="início da listagem: 1º pregão em precos_diarios ou Data_Inicio_Listagem do FCA",
+        default="fca",
+        help="início da listagem: Data_Inicio_Listagem do FCA (com fallback para o 1º pregão) "
+        "ou só o 1º pregão em precos_diarios",
     )
     p.set_defaults(executar=_montar_universo)
 
