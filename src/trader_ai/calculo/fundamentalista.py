@@ -201,6 +201,11 @@ def nota_fundamentalista(
         subs.append(s)
 
     alertas = _alertas_prudenciais(entrada) if grupo is GrupoRubrica.BANCO else []
+    alertas += [
+        f"{s.nome} sem régua: aguardando decisão do usuário"
+        for s in subs
+        if s.situacao is Situacao.SEM_REGUA
+    ]
     com_regua = [s for s in subs if s.situacao is not Situacao.A_INTERPRETAR]
     com_nota = [s for s in com_regua if s.nota is not None]
     peso_regua = sum((s.peso for s in com_regua), Decimal(0))
