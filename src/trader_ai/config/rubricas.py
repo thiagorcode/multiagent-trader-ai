@@ -84,6 +84,8 @@ class RubricaFundamentalista(Modelo):
     seguradoras: GrupoSubcriterios
     teste_estresse: TesteEstresse
     dados_minimos: tuple[str, ...]
+    # fração mínima do peso com régua que precisa ter dado (calculo.fundamentalista)
+    fracao_minima_com_dado: Fracao
 
 
 class RubricaValuation(GrupoSubcriterios):

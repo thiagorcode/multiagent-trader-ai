@@ -21,3 +21,13 @@ def test_validar_config_invalida(tmp_path: Path, capsys: pytest.CaptureFixture[s
     ruim.write_text(CONFIG.read_text(encoding="utf-8").replace("0.35", "0.45", 1), encoding="utf-8")
     assert main(["validar-config", "--config", str(ruim), "--rubricas", str(RUBRICAS)]) == 1
     assert "pesos dos critérios" in capsys.readouterr().err
+
+
+def test_validar_config_com_regua_invalida(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ruim = tmp_path / "rubricas.yaml"
+    texto = RUBRICAS.read_text(encoding="utf-8").replace('"15-20%": 8', '"15-19%": 8')
+    ruim.write_text(texto, encoding="utf-8")
+    assert main(["validar-config", "--config", str(CONFIG), "--rubricas", str(ruim)]) == 1
+    assert "rentabilidade.faixas: buraco entre" in capsys.readouterr().err

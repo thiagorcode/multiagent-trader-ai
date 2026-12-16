@@ -93,6 +93,10 @@ fundamentalista:
     # ajuda a AÇÃO; usá-la como elasticidade do EBITDA é uma premissa.
     elasticidade_ebitda_pib: 1.5   # REVISAR
   dados_minimos: ["DFP 6 anos", "ITR últimos 4 trimestres", "composição da dívida (notas explicativas)"]
+  # Nota calculada (código): média ponderada dos subcritérios com faixas que têm dado, renormalizada.
+  # Abaixo desta fração do peso com faixas, a nota fica sem valor (com alerta), nunca 5 neutro.
+  # Subcritérios só com âncoras ficam para a IA e não entram na conta.
+  fracao_minima_com_dado: 0.7   # REVISAR
 
 # ---------------------------------------------------------------------
 # 2. VALUATION — o preço está bom?
