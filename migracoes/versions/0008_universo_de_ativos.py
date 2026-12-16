@@ -4,6 +4,11 @@
 valor padrão e `atualizado_em` vira `coletado_em` (mesmo padrão das tabelas de coleta, que o
 upsert comum preenche). Os GRANTs de `ativos` vêm da 0001.
 
+Downgrade: volta `nome` e `setor` a NOT NULL, então falha se `ativos` tiver linha com setor ou
+nome nulos (ativo sem setor da matriz é normal). Não apaga nada de propósito: `ativos` é
+recalculável (`trader montar-universo`); para descer, esvazie a tabela à mão antes, sabendo que
+o universo some até rodar o comando de novo.
+
 Revision ID: 0008
 Revises: 0007
 Create Date: 2026-12-16 15:58:39.125964
