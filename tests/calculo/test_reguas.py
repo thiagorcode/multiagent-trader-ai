@@ -81,6 +81,7 @@ def test_negativos_e_sem_percentual() -> None:
         ({"20-15%": 9}, "não é menor"),
         ({"cerca de 10%": 9}, "formato desconhecido"),
         ({}, "sem faixas"),
+        ({"caixa líquido": 10, "<0": 8, ">=0": 2}, "já cobertos"),
     ],
 )
 def test_regua_ambigua_falha_alto(faixas: Faixas, erro: str) -> None:
@@ -106,3 +107,54 @@ def test_veto_da_regua_bate_com_o_config() -> None:
     vetos = [f for f in interpretar_faixas(sub["endividamento"].faixas) if f.nota is None]
     limite = D(str(carregar_config().vetos.divida_liquida_ebitda_max))
     assert vetos == [Faixa(">3.5", None, limite, None, False, False)]
+
+
+def _regua(caminho: str) -> Faixas:
+    r = carregar_rubricas()
+    grupo, nome, campo = caminho.split(".")
+    alvo = r.valuation if grupo == "valuation" else getattr(r.fundamentalista, grupo)
+    faixas: Faixas | None = getattr(alvo.subcriterios[nome], campo)
+    assert faixas is not None
+    return faixas
+
+
+@pytest.mark.parametrize(
+    ("caminho", "valor", "nota"),
+    [
+        ("empresas_nao_financeiras.rentabilidade.faixas", "0.06", 4),
+        ("empresas_nao_financeiras.rentabilidade.faixas", "0.10", 6),
+        ("empresas_nao_financeiras.rentabilidade.faixas", "0.15", 8),
+        ("empresas_nao_financeiras.rentabilidade.faixas", "0.20", 9),
+        ("empresas_nao_financeiras.endividamento.faixas", "0", 8),
+        ("empresas_nao_financeiras.endividamento.faixas", "1.0", 8),
+        ("empresas_nao_financeiras.endividamento.faixas", "2.0", 6),
+        ("empresas_nao_financeiras.endividamento.faixas", "3.0", 4),
+        ("empresas_nao_financeiras.endividamento.faixas", "3.5", 2),
+        ("empresas_nao_financeiras.crescimento.faixas", "0", 5),
+        ("empresas_nao_financeiras.crescimento.faixas", "0.05", 7),
+        ("empresas_nao_financeiras.crescimento.faixas", "0.10", 7),
+        ("empresas_nao_financeiras.geracao_caixa.faixas", "0.5", 4),
+        ("empresas_nao_financeiras.geracao_caixa.faixas", "0.8", 7),
+        ("empresas_nao_financeiras.geracao_caixa.faixas", "1.0", 7),
+        ("bancos.rentabilidade.faixas", "0.10", 5),
+        ("bancos.rentabilidade.faixas", "0.15", 7),
+        ("bancos.rentabilidade.faixas", "0.20", 9),
+        ("bancos.eficiencia.faixas", "0.40", 7),
+        ("bancos.eficiencia.faixas", "0.50", 7),
+        ("bancos.eficiencia.faixas", "0.60", 4),
+        ("seguradoras.subscricao.faixas", "0.85", 7),
+        ("seguradoras.subscricao.faixas", "0.95", 7),
+        ("seguradoras.subscricao.faixas", "1.00", 4),
+        ("valuation.margem_seguranca_dcf.faixas_margem", "-0.25", 3),
+        ("valuation.margem_seguranca_dcf.faixas_margem", "-0.10", 5),
+        ("valuation.margem_seguranca_dcf.faixas_margem", "0.10", 6),
+        ("valuation.margem_seguranca_dcf.faixas_margem", "0.25", 8),
+        ("valuation.margem_seguranca_dcf.faixas_margem", "0.40", 10),
+        ("valuation.multiplo_vs_historico.faixas", "20", 9),
+        ("valuation.multiplo_vs_historico.faixas", "40", 7),
+        ("valuation.multiplo_vs_historico.faixas", "60", 5),
+        ("valuation.multiplo_vs_historico.faixas", "80", 3),
+    ],
+)
+def test_bordas_de_todas_as_reguas_reais(caminho: str, valor: str, nota: int) -> None:
+    assert faixa_do_valor(interpretar_faixas(_regua(caminho)), D(valor)).nota == nota

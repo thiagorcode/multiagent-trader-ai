@@ -98,6 +98,10 @@ def interpretar_faixas(faixas: Faixas) -> tuple[Faixa, ...]:
         for b in brutas:
             if b.percentual is not None and b.minimo is None:
                 b.minimo = Decimal(0)  # "<=1.0" ao lado de "caixa líquido" = de 0 a 1,0
+                if b.maximo is not None and b.maximo <= 0:
+                    raise ValueError(
+                        f"faixa {b.rotulo!r} só tem valores < 0, já cobertos pela nomeada"
+                    )
 
     brutas.sort(key=lambda b: (b.minimo is not None, b.minimo or 0))
     if brutas[0].minimo is not None:
