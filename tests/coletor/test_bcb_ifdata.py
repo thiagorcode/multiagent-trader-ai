@@ -97,6 +97,8 @@ def test_saldo_nulo_e_pulado_nunca_vira_zero() -> None:
         [_item("79664", "0.16"), CAPITAL[1]],  # número como texto
         [_item("79664", 0.16, ano_mes="202503"), CAPITAL[1]],  # outro trimestre
         [_item("79664", 0.16), _item("79664", 0.17), CAPITAL[1]],  # contraditório
+        [None, *CAPITAL],  # item que não é objeto
+        [{**CAPITAL[0], "Conta": ["x"]}, CAPITAL[1]],  # Conta que não é texto
     ],
 )
 def test_resposta_estranha_falha_alto(capital: list[dict[str, Any]]) -> None:

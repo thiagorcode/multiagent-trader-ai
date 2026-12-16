@@ -17,6 +17,7 @@ Comportamentos observados na API real (dez/2026):
 """
 
 import calendar
+import logging
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
@@ -25,6 +26,8 @@ from urllib.parse import quote, urlencode
 
 from trader_ai.coletor.http import ClienteHttp
 from trader_ai.interfaces import ErroFonte, IndicadorPrudencial, MetricaPrudencial
+
+log = logging.getLogger(__name__)
 
 URL = (
     "https://olinda.bcb.gov.br/olinda/servico/IFDATA/versao/v1/odata/"
@@ -83,13 +86,17 @@ class FonteBcbIfData:
         if faltam := set(contas) - vistas:
             raise ErroFonte(f"{onde}: contas {sorted(faltam)} ausentes (leiaute mudou?)")
         resultado: dict[tuple[str, MetricaPrudencial], IndicadorPrudencial] = {}
+        nulos = 0
         for item in itens:
             x = _indicador(onde, contas, fim, relatorio, item)
             if x is None:
+                nulos += 1
                 continue
             chave = (x.cod_inst, x.metrica)
             if resultado.setdefault(chave, x) != x:
                 raise ErroFonte(f"{onde}: {chave} veio duas vezes com valores diferentes")
+        if nulos:
+            log.info("%s: %d saldos nulos pulados (instituição sem o dado)", onde, nulos)
         return list(resultado.values())
 
 
@@ -99,6 +106,8 @@ def _itens(onde: str, corpo: Any) -> list[Any]:
     if "@odata.nextLink" in corpo:
         raise ErroFonte(f"{onde}: resposta paginada (incompleta); ajustar o adaptador")
     itens: list[Any] = corpo["value"]
+    if not all(isinstance(x, dict) and isinstance(x.get("Conta"), str) for x in itens):
+        raise ErroFonte(f"{onde}: item sem objeto/Conta de texto na resposta")
     return itens
 
 

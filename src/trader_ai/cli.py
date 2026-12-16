@@ -127,6 +127,13 @@ def _coletar_cadastro(args: argparse.Namespace) -> int:
     return _executar_coleta(args, coletar)
 
 
+def _inteiro_positivo(texto: str) -> int:
+    n = int(texto)
+    if n < 1:
+        raise argparse.ArgumentTypeError("precisa ser >= 1")
+    return n
+
+
 def _executar_coleta(
     args: argparse.Namespace,
     coletar: Callable[[ClienteHttp, Engine], list[ResultadoColeta]],
@@ -223,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser(
         "coletar-prudencial", help="Basileia e inadimplência dos bancos (IF.data/BCB) p/ o banco"
     )
-    p.add_argument("--trimestres", type=int, default=8)
+    p.add_argument("--trimestres", type=_inteiro_positivo, default=8)
     p.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada HTTP")
     p.set_defaults(executar=_coletar_prudencial)
 
