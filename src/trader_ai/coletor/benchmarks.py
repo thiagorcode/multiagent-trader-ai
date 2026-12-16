@@ -4,7 +4,12 @@
   menos SOBREPOSICAO, para pegar revisões (o upsert conta como "alteradas").
 - Índices da B3 só até ONTEM: o valor de hoje, se pedido durante o pregão, pode ser parcial.
 - CDI: taxa do dia em % (SGS 12, a mesma série de `series_macro.cdi_diario`), sem acumular:
-  quem compara com a carteira (performance) compõe a taxa.
+  quem compara com a carteira (performance) compõe a taxa sobre a própria série (calendário
+  diferente do pregão). A coluna `valor` mistura pontos (índices) e % a.d. (CDI): ver
+  `PontoBenchmark`, inclusive a ressalva de retorno total x preço ajustado (F2.3).
+- Agendamento (F7.4): de manhã, D+1. O COTAHIST diário e o fechamento do índice de D só saem
+  depois do pregão; rodando de manhã, "ontem" já está publicado e a conferência de calendário
+  não acusa falso buraco.
 """
 
 from collections.abc import Iterable, Sequence
