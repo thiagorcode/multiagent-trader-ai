@@ -110,4 +110,7 @@ def _codigos(ano: int, linhas: list[dict[str, str]]) -> list[CodigoNegociacao]:
     for ticker in sorted(conflitantes):
         # um código errado de uma companhia não deve impedir a carga das outras
         log.warning("FCA %s: %s declarado por mais de um CNPJ, ignorado", ano, ticker)
-    return [c for t, c in por_ticker.items() if t not in conflitantes]
+    codigos = [c for t, c in por_ticker.items() if t not in conflitantes]
+    if not codigos:  # linhas sem nenhuma ação em bolsa: formato mudou (ex.: textos de Mercado)
+        raise ErroFonte(f"FCA {ano}: {len(linhas)} linhas, nenhum código de ação em bolsa")
+    return codigos

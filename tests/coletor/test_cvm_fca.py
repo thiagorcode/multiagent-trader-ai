@@ -83,6 +83,8 @@ def test_vale_o_ultimo_documento_e_conflito_de_cnpj_e_ignorado() -> None:
         _zip(CABECALHO + _l(PETRO, "Ações Preferenciais", "PETR4", versao="x")),
         _zip(CABECALHO + _l(PETRO, "Ações Preferenciais", "PETR4", listagem="20/07/1977")),
         _zip(CABECALHO + "33.000.167/0001-01;2026-01-01;1\n"),  # linha truncada
+        # há linhas, mas nenhuma passa no filtro (ex.: a CVM mudou "Bolsa" para "BOLSA")
+        _zip(CABECALHO + _l(PETRO, "Ações Preferenciais", "PETR4", mercado="BOLSA")),
     ],
 )
 def test_arquivo_invalido_e_erro_da_fonte(conteudo: bytes) -> None:
