@@ -9,9 +9,10 @@ import argparse
 import logging
 import sys
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
 from trader_ai.config import (
     ErroConfig,
@@ -127,6 +128,50 @@ def _coletar_cadastro(args: argparse.Namespace) -> int:
     return _executar_coleta(args, coletar)
 
 
+# Etapas do job diário ainda sem fonte: aparecem no resumo, sem falhar o job.
+PENDENTES_DIARIO = {
+    "proventos": "fonte não implementada (F2.3)",
+    "aluguel": "fonte oficial da B3 não encontrada (F2.5)",
+}
+
+
+def _atualizar_diario(args: argparse.Namespace) -> int:
+    """Job diário: preços, composição dos índices, séries do SGS, benchmarks e a conferência de
+    calendário (todo pregão do IBOV tem preço), nessa ordem.
+    Cada alvo tem sua transação: um que falha não impede os outros (exit 1 no fim)."""
+    from trader_ai.coletor.b3_benchmarks import FonteB3Benchmarks
+    from trader_ai.coletor.b3_cotahist import FonteB3Cotahist
+    from trader_ai.coletor.b3_indices import FonteB3Indices
+    from trader_ai.coletor.bcb_sgs import FonteBcbSgs
+    from trader_ai.coletor.benchmarks import coletar_benchmarks, conferir_calendario
+    from trader_ai.coletor.indices import coletar_indices
+    from trader_ai.coletor.macro import coletar_macro
+    from trader_ai.coletor.precos import coletar_precos
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        # "Hoje" da B3, não do servidor: rodando em UTC (ex.: GitHub Actions) depois das 21h,
+        # date.today() já seria amanhã e o dia corrente entraria como "ontem" nos benchmarks.
+        hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+        cinco_anos = date(hoje.year - 5, 1, 1)
+        sgs = FonteBcbSgs(http)
+        return [
+            *coletar_precos(FonteB3Cotahist(http), "b3_cotahist", engine, cinco_anos, hoje),
+            *coletar_indices(FonteB3Indices(http), "b3_indices", engine, list(IndiceB3), hoje),
+            *coletar_macro(sgs, "bcb_sgs", engine, sorted(sgs.suporta()), date(2010, 1, 1), hoje),
+            *coletar_benchmarks(
+                FonteB3Benchmarks(http), "b3_indices_historico", sgs, "bcb_sgs", engine,
+                list(IndiceB3), cinco_anos, hoje,
+            ),
+            # por último: confere o que as etapas acima deixaram no banco
+            conferir_calendario(engine, cinco_anos, hoje - timedelta(days=1)),
+        ]  # fmt: skip
+
+    codigo = _executar_coleta(args, coletar)
+    for etapa, motivo in PENDENTES_DIARIO.items():
+        print(f"pendente: {etapa} ({motivo})")
+    return codigo
+
+
 def _inteiro_positivo(texto: str) -> int:
     n = int(texto)
     if n < 1:
@@ -233,6 +278,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--trimestres", type=_inteiro_positivo, default=8)
     p.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada HTTP")
     p.set_defaults(executar=_coletar_prudencial)
+
+    p = sub.add_parser(
+        "atualizar-diario",
+        help="job diário: preços, índices, SGS e benchmarks (IBOV, SMLL, IDIV, CDI)",
+    )
+    p.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_atualizar_diario)
 
     args = parser.parse_args(argv)
     codigo: int = args.executar(args)

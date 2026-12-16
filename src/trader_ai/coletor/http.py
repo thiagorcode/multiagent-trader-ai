@@ -76,6 +76,11 @@ class ClienteHttp:
         """GET de arquivo (ex.: ZIP) com as mesmas novas tentativas. Conteúdo inteiro em memória."""
         return self._get(url, None, frozenset({200}), {"Accept": "*/*"}).content
 
+    def get_bytes_ou_nada(self, url: str) -> bytes | None:
+        """Como `get_bytes`, mas 404 (arquivo que não existe, ex.: dia sem pregão) vira None."""
+        r = self._get(url, None, frozenset({200, 404}), {"Accept": "*/*"})
+        return None if r.status_code == 404 else r.content
+
     def _get(
         self,
         url: str,

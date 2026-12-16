@@ -19,6 +19,7 @@ from trader_ai.interfaces.dados import (
     IndiceB3,
     LinhaDemonstrativo,
     ParticipacaoIndice,
+    PontoBenchmark,
     PontoMacro,
     Provento,
 )
@@ -58,6 +59,12 @@ class FonteExpectativas(Protocol):
 class FonteIndices(Protocol):
     def composicao(self, indice: IndiceB3) -> Sequence[ParticipacaoIndice]:
         """Carteira teórica vigente do índice (a fonte só publica a do dia)."""
+        ...
+
+
+class FonteBenchmarks(Protocol):
+    def fechamentos(self, indice: IndiceB3, inicio: date, fim: date) -> Sequence[PontoBenchmark]:
+        """Fechamento diário do índice entre `inicio` e `fim` (inclusive), em ordem de data."""
         ...
 
 

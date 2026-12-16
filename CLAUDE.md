@@ -164,6 +164,8 @@ uv run --env-file .env trader coletar-macro      # séries do BCB (SGS) -> banco
 uv run --env-file .env trader coletar-focus      # expectativas do Focus (mediana) -> banco
 uv run --env-file .env trader coletar-precos     # cotações B3 (COTAHIST anual), 5 anos, por ano
 uv run --env-file .env trader coletar-indices    # carteira do dia de IBOV, SMLL e IDIV
+uv run --env-file .env trader atualizar-diario   # job diário: preços (COTAHIST diário), índices, SGS,
+                                                 # benchmarks IBOV/SMLL/IDIV/CDI; exit 1 se algo falhou
 uv run --env-file .env trader coletar-balancos   # DFP (6 anos) e ITR (2 anos) da CVM, ~10 min na 1ª vez
 uv run --env-file .env trader coletar-cadastro   # cadastro da CVM: setor de cada empresa
 uv run --env-file .env trader coletar-prudencial # IF.data/BCB: Basileia, capital principal, inadimplência > 90d, 8 trimestres

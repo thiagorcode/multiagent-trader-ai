@@ -9,6 +9,7 @@ from sqlalchemy import Boolean, Connection, Table, func, literal_column, or_, se
 from sqlalchemy.dialects.postgresql import insert
 
 from trader_ai.banco.modelos import (
+    BenchmarkDiario,
     Coleta,
     ComposicaoIndice,
     Demonstrativo,
@@ -25,6 +26,7 @@ from trader_ai.interfaces import (
     IndicadorPrudencial,
     LinhaDemonstrativo,
     ParticipacaoIndice,
+    PontoBenchmark,
     PontoMacro,
 )
 
@@ -49,6 +51,20 @@ def ultima_data(
     return conexao.execute(consulta).scalar_one()
 
 
+def ultima_data_benchmark(conexao: Connection, indice: str) -> date | None:
+    consulta = select(func.max(BenchmarkDiario.data)).where(BenchmarkDiario.indice == indice)
+    return conexao.execute(consulta).scalar_one()
+
+
+def datas_sem_preco(conexao: Connection, indice: str, desde: date, ate: date) -> list[date]:
+    """Dias com valor do `indice` em benchmarks_diarios e nenhuma linha em precos_diarios."""
+    com_indice = select(BenchmarkDiario.data).where(
+        BenchmarkDiario.indice == indice, BenchmarkDiario.data.between(desde, ate)
+    )
+    com_preco = select(PrecoDiario.data).where(PrecoDiario.data.between(desde, ate))
+    return sorted(conexao.execute(com_indice.except_(com_preco)).scalars())
+
+
 def ultima_data_precos(conexao: Connection, ano: int) -> date | None:
     consulta = select(func.max(PrecoDiario.data)).where(
         PrecoDiario.data.between(date(ano, 1, 1), date(ano, 12, 31))
@@ -57,11 +73,18 @@ def ultima_data_precos(conexao: Connection, ano: int) -> date | None:
 
 
 def coletado(
-    conexao: Connection, alvo: str, *, desde: date | None = None, ate: date | None = None
+    conexao: Connection,
+    alvo: str,
+    *,
+    desde: date | None = None,
+    ate: date | None = None,
+    iniciada_desde: datetime | None = None,
 ) -> bool:
     """Houve coleta com sucesso de `alvo` começando em `desde` ou antes / terminando em `ate`
-    ou depois? (consulta o registro de coletas)"""
+    ou depois / iniciada em `iniciada_desde` ou depois? (consulta o registro de coletas)"""
     consulta = select(Coleta.id).where(Coleta.alvo == alvo, Coleta.status == "sucesso")
+    if iniciada_desde is not None:
+        consulta = consulta.where(Coleta.iniciado_em >= iniciada_desde)
     if desde is not None:
         consulta = consulta.where(Coleta.inicio <= desde)
     if ate is not None:
@@ -75,6 +98,13 @@ def gravar_pontos(conexao: Connection, pontos: Sequence[PontoMacro]) -> Resultad
         for p in pontos
     ]
     return _upsert(conexao, SerieMacro.__table__, linhas, valores=["valor"])
+
+
+def gravar_benchmarks(conexao: Connection, pontos: Sequence[PontoBenchmark]) -> ResultadoUpsert:
+    linhas = [
+        {"indice": p.indice, "data": p.data, "valor": p.valor, "fonte": p.fonte} for p in pontos
+    ]
+    return _upsert(conexao, BenchmarkDiario.__table__, linhas, valores=["valor"])
 
 
 def gravar_expectativas(

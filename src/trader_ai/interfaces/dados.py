@@ -62,6 +62,22 @@ class IndiceB3(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class PontoBenchmark:
+    """Valor diário de um benchmark. `valor` muda de unidade conforme o benchmark:
+    - IBOV, SMLL e IDIV: pontos (fechamento do índice). São índices de retorno total (reinvestem
+      proventos; a confirmar na metodologia da B3): comparar com a carteira exige preço ajustado
+      por proventos (F2.3), não o fechamento puro;
+    - CDI: % ao dia (taxa do dia, como o SGS 12 publica). Tem calendário próprio (há dias de CDI
+      sem pregão, ex.: feriados de São Paulo, 24 e 31/12): compor sobre a própria série, sem
+      supor o mesmo calendário dos índices."""
+
+    indice: str  # "IBOV", "SMLL", "IDIV" ou "CDI"
+    data: date
+    valor: Decimal
+    fonte: str
+
+
+@dataclass(frozen=True, slots=True)
 class ParticipacaoIndice:
     """Peso de uma ação na carteira teórica do índice no dia `data`."""
 
