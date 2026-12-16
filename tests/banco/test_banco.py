@@ -1,6 +1,8 @@
 """Testes da F1.3: migrações aplicam do zero e as permissões garantem o append-only."""
 
 import uuid
+from datetime import date
+from typing import Any
 
 import pytest
 from alembic import command
@@ -94,3 +96,29 @@ def test_leitura_so_le(banco: BancoTeste) -> None:
 
 def test_app_nao_mexe_na_versao_do_esquema(banco: BancoTeste) -> None:
     _negado(banco, "app", "DELETE FROM alembic_version")
+
+
+def test_upsert_divide_em_lotes_pelo_numero_de_colunas(
+    banco: BancoTeste, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trader_ai.banco import series
+    from trader_ai.banco.modelos import SerieMacro
+
+    tamanhos: list[int] = []
+    lotes_original = series._lotes
+
+    def espiao(linhas: Any, tamanho: int) -> Any:
+        for lote in lotes_original(linhas, tamanho):
+            tamanhos.append(len(lote))
+            yield lote
+
+    colunas = len(SerieMacro.__table__.columns)  # 5
+    monkeypatch.setattr(series, "MAX_PARAMETROS", 2 * colunas + 1)  # cabem 2 linhas por lote
+    monkeypatch.setattr(series, "_lotes", espiao)
+    linhas = [
+        {"indicador": "x", "data": date(2026, 1, d), "valor": d, "fonte": "f"} for d in range(1, 6)
+    ]
+    with banco.engine("app").begin() as c:
+        r = series._upsert(c, SerieMacro.__table__, linhas, valores=["valor"])
+    assert tamanhos == [2, 2, 1]
+    assert (r.recebidas, r.novas) == (5, 5)
