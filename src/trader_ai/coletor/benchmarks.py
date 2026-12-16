@@ -13,10 +13,16 @@ from functools import partial
 
 from sqlalchemy import Engine
 
-from trader_ai.banco.series import gravar_benchmarks, ultima_data_benchmark
+from trader_ai.banco.series import (
+    ResultadoUpsert,
+    datas_sem_preco,
+    gravar_benchmarks,
+    ultima_data_benchmark,
+)
 from trader_ai.coletor.execucao import ResultadoColeta, executar_coleta
 from trader_ai.coletor.macro import SOBREPOSICAO as SOBREPOSICAO_SGS
 from trader_ai.interfaces import (
+    ErroFonte,
     FonteBenchmarks,
     FonteMacro,
     IndicadorMacro,
@@ -80,3 +86,26 @@ def _cdi(fonte: FonteMacro, inicio: date, fim: date) -> Sequence[PontoBenchmark]
         PontoBenchmark(CDI, p.data, p.valor, p.fonte)
         for p in fonte.serie(IndicadorMacro.CDI_DIARIO, inicio, fim)
     ]
+
+
+def conferir_calendario(engine: Engine, desde: date, ate: date) -> ResultadoColeta:
+    """Todo pregão do IBOV entre `desde` e `ate` tem preço? Um dia faltando = buraco silencioso
+    (ex.: COTAHIST diário em 404 num dia com pregão). Vira erro em `coletas`, com as datas."""
+
+    def buscar() -> Sequence[date]:
+        with engine.connect() as c:
+            faltando = datas_sem_preco(c, IndiceB3.IBOV.value, desde, ate)
+        if faltando:
+            datas = ", ".join(f"{d:%d/%m/%Y}" for d in faltando[:20])
+            raise ErroFonte(f"{len(faltando)} pregões do IBOV sem preço: {datas}")
+        return []
+
+    return executar_coleta(
+        engine,
+        fonte="conferencia",
+        alvo="conferencia_calendario",
+        inicio=desde,
+        fim=ate,
+        buscar=buscar,
+        gravar=lambda _c, _d: ResultadoUpsert(recebidas=0, novas=0, alteradas=0),
+    )

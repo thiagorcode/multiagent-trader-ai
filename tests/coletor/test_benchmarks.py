@@ -7,7 +7,7 @@ from decimal import Decimal
 from sqlalchemy import Engine, text
 
 from tests.banco.apoio import BancoTeste
-from trader_ai.coletor.benchmarks import coletar_benchmarks
+from trader_ai.coletor.benchmarks import coletar_benchmarks, conferir_calendario
 from trader_ai.coletor.macro import SOBREPOSICAO as SOBREPOSICAO_SGS
 from trader_ai.interfaces import (
     FonteIndisponivel,
@@ -111,3 +111,24 @@ def test_cdi_usa_a_sobreposicao_do_sgs(banco: BancoTeste) -> None:
             FonteIndicesFalsa(), "falsa", macro, "bcb_sgs", app, [], date(2026, 1, 1), HOJE
         )
     assert macro.pedidos[-1] == (date(2026, 12, 15) - SOBREPOSICAO_SGS, HOJE)
+
+
+def test_conferencia_de_calendario_acusa_pregao_sem_preco(banco: BancoTeste) -> None:
+    app = banco.engine("app")
+    _coletar(FonteIndicesFalsa(), app)  # IBOV em 11, 14 e 15/12; CDI em 15/12 não conta
+    with app.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO precos_diarios (ticker, data, fechamento, volume_financeiro, fonte) "
+                "VALUES ('PETR4', '2026-12-11', 1, 1, 't'), ('VALE3', '2026-12-15', 1, 1, 't')"
+            )
+        )
+    r = conferir_calendario(app, DESDE, HOJE - timedelta(days=1))
+    assert r.erro == "1 pregões do IBOV sem preço: 14/12/2026"
+    with app.connect() as c:
+        status = c.execute(
+            text("SELECT status, mensagem FROM coletas WHERE alvo = 'conferencia_calendario'")
+        ).one()
+    assert status == ("erro", r.erro)
+    # fora da janela o buraco não é olhado
+    assert conferir_calendario(app, date(2026, 12, 15), date(2026, 12, 15)).erro is None

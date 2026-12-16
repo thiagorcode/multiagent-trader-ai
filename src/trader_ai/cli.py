@@ -9,7 +9,7 @@ import argparse
 import logging
 import sys
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -136,13 +136,14 @@ PENDENTES_DIARIO = {
 
 
 def _atualizar_diario(args: argparse.Namespace) -> int:
-    """Job diário: preços, composição dos índices, séries do SGS e benchmarks, nessa ordem.
+    """Job diário: preços, composição dos índices, séries do SGS, benchmarks e a conferência de
+    calendário (todo pregão do IBOV tem preço), nessa ordem.
     Cada alvo tem sua transação: um que falha não impede os outros (exit 1 no fim)."""
     from trader_ai.coletor.b3_benchmarks import FonteB3Benchmarks
     from trader_ai.coletor.b3_cotahist import FonteB3Cotahist
     from trader_ai.coletor.b3_indices import FonteB3Indices
     from trader_ai.coletor.bcb_sgs import FonteBcbSgs
-    from trader_ai.coletor.benchmarks import coletar_benchmarks
+    from trader_ai.coletor.benchmarks import coletar_benchmarks, conferir_calendario
     from trader_ai.coletor.indices import coletar_indices
     from trader_ai.coletor.macro import coletar_macro
     from trader_ai.coletor.precos import coletar_precos
@@ -161,6 +162,8 @@ def _atualizar_diario(args: argparse.Namespace) -> int:
                 FonteB3Benchmarks(http), "b3_indices_historico", sgs, "bcb_sgs", engine,
                 list(IndiceB3), cinco_anos, hoje,
             ),
+            # por último: confere o que as etapas acima deixaram no banco
+            conferir_calendario(engine, cinco_anos, hoje - timedelta(days=1)),
         ]  # fmt: skip
 
     codigo = _executar_coleta(args, coletar)

@@ -25,10 +25,11 @@ def test_fonte_fora_nao_impede_as_outras_etapas(
     assert main(["atualizar-diario"]) == 1
     with banco.engine("app").connect() as c:
         alvos = set(c.execute(text("SELECT alvo FROM coletas WHERE status = 'erro'")).scalars())
-    # 6 anos de preços, 3 composições, 7 séries do SGS e 4 benchmarks: todos tentados
+    # 6 anos de preços, 3 composições, 7 séries do SGS e 4 benchmarks: todos tentados;
+    # a conferência de calendário passa (banco vazio)
     assert len(alvos) == 20
     ano = date.today().year
     assert {f"cotacoes_{ano}", "composicao_smll", "cdi_diario", "benchmark_cdi"} <= alvos
     saida = capsys.readouterr().out
-    assert "0 ok, 20 com erro" in saida
+    assert "1 ok, 20 com erro" in saida
     assert "pendente: proventos" in saida and "pendente: aluguel" in saida

@@ -56,6 +56,15 @@ def ultima_data_benchmark(conexao: Connection, indice: str) -> date | None:
     return conexao.execute(consulta).scalar_one()
 
 
+def datas_sem_preco(conexao: Connection, indice: str, desde: date, ate: date) -> list[date]:
+    """Dias com valor do `indice` em benchmarks_diarios e nenhuma linha em precos_diarios."""
+    com_indice = select(BenchmarkDiario.data).where(
+        BenchmarkDiario.indice == indice, BenchmarkDiario.data.between(desde, ate)
+    )
+    com_preco = select(PrecoDiario.data).where(PrecoDiario.data.between(desde, ate))
+    return sorted(conexao.execute(com_indice.except_(com_preco)).scalars())
+
+
 def ultima_data_precos(conexao: Connection, ano: int) -> date | None:
     consulta = select(func.max(PrecoDiario.data)).where(
         PrecoDiario.data.between(date(ano, 1, 1), date(ano, 12, 31))
