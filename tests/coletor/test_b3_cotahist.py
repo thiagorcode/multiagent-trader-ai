@@ -136,7 +136,12 @@ def _fonte(conteudos: dict[str, bytes]) -> tuple[FonteB3Cotahist, list[str]]:
 
     def manipulador(request: httpx.Request) -> httpx.Response:
         pedidos.append(str(request.url))
-        return httpx.Response(200, content=conteudos[request.url.path.rsplit("/", 1)[1]])
+        nome = request.url.path.rsplit("/", 1)[1]
+        return (
+            httpx.Response(200, content=conteudos[nome])
+            if nome in conteudos
+            else httpx.Response(404)
+        )
 
     http = ClienteHttp(
         politica=PoliticaRetentativa(tentativas=1),
@@ -171,7 +176,7 @@ def test_fonte_baixa_um_arquivo_por_ano_e_filtra_o_periodo() -> None:
 def test_zip_invalido_e_erro() -> None:
     fonte, _ = _fonte({"COTAHIST_A2026.ZIP": b"<html>manutencao</html>"})
     with pytest.raises(ErroFonte, match="ZIP inválido"):
-        fonte.cotacoes(date(2026, 1, 1), date(2026, 1, 2))
+        fonte.cotacoes(date(2026, 1, 1), date(2026, 3, 31))
 
 
 def test_zip_com_dados_corrompidos_e_erro_da_fonte() -> None:
@@ -181,4 +186,31 @@ def test_zip_com_dados_corrompidos_e_erro_da_fonte() -> None:
     conteudo[inicio_dados + 10 : inicio_dados + 60] = b"\xff" * 50  # estraga o fluxo deflate
     fonte, _ = _fonte({"COTAHIST_A2026.ZIP": bytes(conteudo)})
     with pytest.raises(ErroFonte, match="ZIP inválido"):
-        fonte.cotacoes(date(2026, 1, 1), date(2026, 1, 2))
+        fonte.cotacoes(date(2026, 1, 1), date(2026, 3, 31))
+
+
+def test_periodo_curto_usa_os_diarios_e_404_e_dia_sem_pregao() -> None:
+    """Job diário: 29/12/2025 (seg) a 05/01/2026 (seg), atravessando a virada do ano."""
+    fonte, pedidos = _fonte(
+        {
+            "COTAHIST_D29122025.ZIP": _zip(_arquivo(_linha("A3", dia="20251229"))),
+            "COTAHIST_D02012026.ZIP": _zip(_arquivo(_linha("A3", dia="20260102"))),
+        }
+    )
+    r = fonte.cotacoes(date(2025, 12, 29), date(2026, 1, 5))
+    assert [c.data for c in r] == [date(2025, 12, 29), date(2026, 1, 2)]
+    # dias úteis só (sem 03 e 04/01, fim de semana); 30, 31/12, 01 e 05/01 deram 404 = sem dado
+    assert [p.rsplit("_D", 1)[1][:8] for p in pedidos] == [
+        "29122025",
+        "30122025",
+        "31122025",
+        "01012026",
+        "02012026",
+        "05012026",
+    ]
+
+
+def test_diario_com_zip_invalido_e_erro() -> None:
+    fonte, _ = _fonte({"COTAHIST_D02012026.ZIP": b"<html>manutencao</html>"})
+    with pytest.raises(ErroFonte, match="02/01/2026: ZIP inválido"):
+        fonte.cotacoes(date(2026, 1, 2), date(2026, 1, 2))
