@@ -74,6 +74,17 @@ class ParticipacaoIndice:
 
 
 @dataclass(frozen=True, slots=True)
+class EmpresaCadastro:
+    """Companhia aberta no cadastro da CVM: o setor de atividade declarado (SETOR_ATIV)."""
+
+    cnpj: str
+    cd_cvm: str
+    nome: str
+    setor: str  # ex.: "Bancos", "Seguradoras e Corretoras", "Emp. Adm. Part. - Energia Elétrica"
+    fonte: str
+
+
+@dataclass(frozen=True, slots=True)
 class Cotacao:
     ticker: str
     data: date
@@ -117,4 +128,24 @@ class LinhaDemonstrativo:
     descricao: str
     valor: Decimal  # em R$ (já multiplicado pela escala da fonte)
     versao: int  # reapresentação do documento (maior = mais recente)
+    fonte: str
+
+
+class MetricaPrudencial(StrEnum):
+    """Métricas prudenciais de um conglomerado no fim do trimestre (IF.data do Banco Central)."""
+
+    INDICE_BASILEIA = "indice_basileia"  # fração (0.165 = 16,5%): PR / RWA
+    INDICE_CAPITAL_PRINCIPAL = "indice_capital_principal"  # fração: capital principal / RWA
+    # R$: carteira com atraso > 90 dias, "arrastada" (o saldo todo da operação, não só a parcela).
+    # Só existe a partir de 2025-03 (Res. CMN 4.966); antes o IF.data só tinha os níveis AA-H.
+    CARTEIRA_INADIMPLIDA = "carteira_inadimplida"
+    CARTEIRA_CREDITO = "carteira_credito"  # R$: carteira ativa total (denominador da anterior)
+
+
+@dataclass(frozen=True, slots=True)
+class IndicadorPrudencial:
+    cod_inst: str  # código do conglomerado prudencial no IF.data (ex.: "C0080099" = Itaú)
+    data: date  # último dia do trimestre
+    metrica: MetricaPrudencial
+    valor: Decimal
     fonte: str

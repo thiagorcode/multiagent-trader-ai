@@ -6,12 +6,14 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from trader_ai.config.bancos import BancosIfData
 from trader_ai.config.carteira import ConfigCarteira
 from trader_ai.config.rubricas import Rubricas
 
 PASTA_CONFIG = Path("config")
 ARQUIVO_CONFIG = PASTA_CONFIG / "config_carteira.yaml"
 ARQUIVO_RUBRICAS = PASTA_CONFIG / "rubricas_agentes.yaml"
+ARQUIVO_BANCOS = PASTA_CONFIG / "bancos_ifdata.yaml"
 
 
 class ErroConfig(Exception):
@@ -55,3 +57,11 @@ def carregar_config(caminho: Path = ARQUIVO_CONFIG) -> ConfigCarteira:
 
 def carregar_rubricas(caminho: Path = ARQUIVO_RUBRICAS) -> Rubricas:
     return validar_rubricas(_ler_yaml(caminho), str(caminho))
+
+
+def validar_bancos_ifdata(dados: dict[str, Any], origem: str = "bancos") -> BancosIfData:
+    return _validar(BancosIfData, dados, origem)
+
+
+def carregar_bancos_ifdata(caminho: Path = ARQUIVO_BANCOS) -> BancosIfData:
+    return validar_bancos_ifdata(_ler_yaml(caminho), str(caminho))

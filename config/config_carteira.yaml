@@ -184,3 +184,24 @@ matriz_sensibilidade:
     Telecom:                 [-1,  1, -1,  0,  0,  0,  0,  0]
     Tecnologia:              [-2,  0,  0,  1,  0,  0,  0, -1]
     Aereas:                  [-1, -1, -2,  2,  0, -2,  0, -1]
+
+# ---------------------------------------------------------------------
+# 11. NOTA SETORIAL DO MACRO (calculo/macro.py)
+#     nota do setor = 5 + k × Σ (sensibilidade × choque), limitada a 1..10
+#     choque = variação entre hoje e o cenário, em "unidades de choque" (escala):
+#       absoluta: (cenário − hoje) / escala         (taxas em %/p.p., como no banco: 15.0 = 15%)
+#       relativa: (cenário / hoje − 1) / escala     (preços; hoje precisa ser > 0)
+#     |choque| > 10 é rejeitado (unidade errada); todos sem dado também.
+#     Cada coluna da matriz precisa de uma linha aqui (o código valida).
+# ---------------------------------------------------------------------
+nota_setorial_macro:
+  k: 1.0                                               # REVISAR: calibrar com histórico
+  fatores:
+    selic:        { variacao: absoluta, escala: 2 }     # REVISAR: 2 p.p. = choque 1 (exemplo da rubrica do macro)
+    ipca:         { variacao: absoluta, escala: 1 }     # REVISAR: 1 p.p.
+    cambio:       { variacao: relativa, escala: 0.10 }  # REVISAR: dólar +10%
+    atividade:    { variacao: absoluta, escala: 1 }     # REVISAR: PIB do ano +1 p.p.
+    china:        { variacao: absoluta, escala: 1 }     # REVISAR: PIB da China +1 p.p. (cenários ainda não geram)
+    petroleo:     { variacao: relativa, escala: 0.20 }  # REVISAR: Brent +20%
+    minerio:      { variacao: relativa, escala: 0.20 }  # REVISAR: minério 62% +20%
+    risco_fiscal: { variacao: absoluta, escala: 50 }    # REVISAR: CDS Brasil 5 anos +50 pontos-base (unidade a confirmar)

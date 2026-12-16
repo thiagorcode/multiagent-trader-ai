@@ -11,6 +11,7 @@ from trader_ai.calculo.indicadores import (
     cobertura_juros,
     desvio_padrao,
     divida_liquida_ebitda,
+    ebitda_negativo_com_divida,
     eficiencia_bancaria,
     estresse,
     fco_sobre_lucro,
@@ -22,12 +23,13 @@ from trader_ai.calculo.indicadores import (
     media,
     roe,
     roic,
+    variacao_ebitda_por_pib,
 )
 
 D = Decimal
 
 
-def _industria(**mudancas: Decimal | None) -> Fundamentos:
+def _industria(*, consolidado: bool = True, **mudancas: Decimal | None) -> Fundamentos:
     base: dict[str, Decimal | None] = {
         "resultado_bruto": D(400),
         "ebit": D(200),
@@ -41,7 +43,9 @@ def _industria(**mudancas: Decimal | None) -> Fundamentos:
         "capex": D(80),
     }
     base.update(mudancas)
-    return Fundamentos(TipoPlano.GERAL, D(1000), D(105), D(105), D(900), D(1000), **base)
+    return Fundamentos(
+        TipoPlano.GERAL, D(1000), D(105), D(105), D(900), D(1000), consolidado, **base
+    )
 
 
 def test_margens() -> None:
@@ -80,7 +84,7 @@ def test_divida_liquida_e_cobertura() -> None:
     [{"ebitda": D(0)}, {"ebitda": D(-10)}, {"ebitda": None}, {"caixa": None}],
 )
 def test_divida_ebitda_sem_sentido_e_none(mudanca: dict[str, Decimal | None]) -> None:
-    assert divida_liquida_ebitda(_industria(**mudanca)) is None
+    assert divida_liquida_ebitda(_industria(**mudanca)) is None  # type: ignore[arg-type]
 
 
 def test_sem_divida_nao_tem_cobertura_infinita() -> None:
@@ -137,20 +141,41 @@ def test_indice_combinado_seguradora() -> None:
     assert indice_combinado(sem_receita) is None
 
 
+def _ebit(*valores: int | None, consolidado: bool = True) -> list[Fundamentos]:
+    return [_industria(ebit=None if v is None else D(v), consolidado=consolidado) for v in valores]
+
+
+def _so_ebit(f: Fundamentos) -> Decimal | None:
+    return f.ebit
+
+
 def test_media_e_desvio_exigem_todos_os_anos() -> None:
-    assert media([D(1), D("0.1"), D("0.2"), D("0.3")], 3) == D("0.2")
-    assert media([D("0.1"), None, D("0.3")], 3) is None
-    assert media([D("0.1"), D("0.3")], 3) is None
-    assert round(desvio_padrao([D(1), D(3), D(1), D(3), D(1)], 5) or 0, 6) == D("0.979796")
-    assert desvio_padrao([D(1), D(1)], 5) is None
+    assert media(_ebit(1, 10, 20, 30), _so_ebit, 3) == D(20)
+    assert media(_ebit(10, None, 30), _so_ebit, 3) is None
+    assert media(_ebit(10, 30), _so_ebit, 3) is None
+    assert round(desvio_padrao(_ebit(1, 3, 1, 3, 1), _so_ebit, 5) or 0, 6) == D("0.979796")
+    assert desvio_padrao(_ebit(1, 1), _so_ebit, 5) is None
 
 
 def test_cagr_real() -> None:
-    # receita 100 -> 200 em 5 anos com IPCA acumulado de 25%: (1,6)^(1/5) - 1 ~ 9,86% a.a.
-    assert round(cagr_real(D(100), D(200), 5, D("0.25")) or 0, 4) == D("0.0986")
-    assert cagr_real(D(100), D(100), 5, D(0)) == 0
-    assert cagr_real(D(-10), D(100), 5, D(0)) is None  # prejuízo na base
-    assert cagr_real(D(100), D(0), 5, D(0)) is None
+    # 100 -> 200 em 5 intervalos (6 balanços) com IPCA acumulado de 25%: (1,6)^(1/5) - 1 ~ 9,86%
+    assert round(cagr_real(_ebit(100, 0, 0, 0, 0, 200), _so_ebit, 5, D("0.25")) or 0, 4) == D(
+        "0.0986"
+    )
+    assert cagr_real(_ebit(100, 1, 1, 1, 1, 100), _so_ebit, 5, D(0)) == 0
+    assert cagr_real(_ebit(-10, 1, 1, 1, 1, 100), _so_ebit, 5, D(0)) is None  # prejuízo na base
+    assert cagr_real(_ebit(100, 1, 1, 1, 1, 0), _so_ebit, 5, D(0)) is None
+    assert cagr_real(_ebit(100, 1, 1, 1, 200), _so_ebit, 5, D(0)) is None  # só 4 intervalos
+
+
+def test_serie_com_base_mista_nao_vira_indicador() -> None:
+    """Consolidado num ano e individual em outro: perímetros diferentes (41 empresas em 2021-25)."""
+    mista = [*_ebit(100, 110), *_ebit(120, consolidado=False)]
+    assert media(mista, _so_ebit, 3) is None
+    assert desvio_padrao(mista, _so_ebit, 3) is None
+    assert cagr_real(mista, _so_ebit, 2, D(0)) is None
+    assert fco_sobre_lucro(mista) is None
+    assert media(_ebit(100, 110, 120, consolidado=False), _so_ebit, 3) == D(110)
 
 
 def test_fco_sobre_lucro_soma_os_anos() -> None:
@@ -163,6 +188,16 @@ def test_fco_sobre_lucro_soma_os_anos() -> None:
 
     com_minoritarios = [replace(f, lucro_total=D(140)) for f in serie]
     assert fco_sobre_lucro(com_minoritarios) == D(315) / D(420)
+    # arrendamento é dívida: o aluguel pago (no financiamento) sai do FCO
+    com_aluguel = [replace(f, arrendamento_pago=D(30)) for f in serie]
+    assert fco_sobre_lucro(com_aluguel) == D(225) / D(315)
+
+
+def test_ebitda_negativo_com_divida_e_veto() -> None:
+    assert ebitda_negativo_com_divida(_industria(ebitda=D(-5)))  # dívida líquida 500
+    assert divida_liquida_ebitda(_industria(ebitda=D(-5))) is None
+    assert not ebitda_negativo_com_divida(_industria(ebitda=D(-5), caixa=D(900)))  # caixa líquido
+    assert not ebitda_negativo_com_divida(_industria())
 
 
 def test_ganho_financeiro_nao_vira_cobertura() -> None:
@@ -183,3 +218,21 @@ def test_estresse_sem_ebitda_e_none() -> None:
         _industria(ebitda=None), selic_atual=D("0.1"), selic_cenario=D("0.1"), variacao_ebitda=D(0)
     )
     assert r == (None, None)
+
+
+def test_pib_vira_variacao_de_ebitda_pela_matriz() -> None:
+    # varejo (atividade = 2), PIB 2 p.p. abaixo, elasticidade 1,5 -> EBITDA -6%
+    assert variacao_ebitda_por_pib(2, D("-0.02"), D("1.5")) == D("-0.06")
+    assert variacao_ebitda_por_pib(0, D("-0.05"), D("1.5")) == 0  # setor insensível
+    v = variacao_ebitda_por_pib(2, D("-0.02"), D("1.5"))
+    divida, _ = estresse(
+        _industria(), selic_atual=D("0.1"), selic_cenario=D("0.1"), variacao_ebitda=v
+    )
+    assert divida == D(500) / D(235)  # EBITDA 250 -> 235
+
+
+def test_coluna_do_pib_existe_na_matriz() -> None:
+    from trader_ai.calculo.indicadores import COLUNA_MATRIZ_PIB
+    from trader_ai.config.carregar import carregar_config
+
+    assert COLUNA_MATRIZ_PIB in carregar_config().matriz_sensibilidade.colunas

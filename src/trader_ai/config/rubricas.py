@@ -73,6 +73,9 @@ class RubricaCenarios(Modelo):
 class TesteEstresse(Modelo):
     descricao: str
     nota_pessimista: str
+    # Variação do EBITDA (fração) por ponto de sensibilidade da coluna "atividade" da matriz e por
+    # ponto de PIB (fração): elasticidade x sensibilidade x delta_pib. Ver calculo.indicadores.
+    elasticidade_ebitda_pib: PositiveFloat = Field(le=5)
 
 
 class RubricaFundamentalista(Modelo):
@@ -90,7 +93,6 @@ class RubricaValuation(GrupoSubcriterios):
 class NotaSetorCalculada(Modelo):
     formula: str
     choque_fator: str
-    k: PositiveFloat
 
 
 class AjusteEmpresa(Modelo):

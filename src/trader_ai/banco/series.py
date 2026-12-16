@@ -12,13 +12,17 @@ from trader_ai.banco.modelos import (
     Coleta,
     ComposicaoIndice,
     Demonstrativo,
+    EmpresaCvm,
     ExpectativaFocus,
     PrecoDiario,
+    PrudencialIfData,
     SerieMacro,
 )
 from trader_ai.interfaces import (
     Cotacao,
+    EmpresaCadastro,
     ExpectativaAnual,
+    IndicadorPrudencial,
     LinhaDemonstrativo,
     ParticipacaoIndice,
     PontoMacro,
@@ -218,3 +222,27 @@ def registrar_coleta(
 def _lotes(linhas: Sequence[dict[str, Any]]) -> Iterator[Sequence[dict[str, Any]]]:
     for i in range(0, len(linhas), LOTE):
         yield linhas[i : i + LOTE]
+
+
+def gravar_empresas(conexao: Connection, empresas: Sequence[EmpresaCadastro]) -> ResultadoUpsert:
+    linhas = [
+        {"cnpj": e.cnpj, "cd_cvm": e.cd_cvm, "nome": e.nome, "setor": e.setor, "fonte": e.fonte}
+        for e in empresas
+    ]
+    return _upsert(conexao, EmpresaCvm.__table__, linhas, valores=["cd_cvm", "nome", "setor"])
+
+
+def gravar_prudenciais(
+    conexao: Connection, indicadores: Sequence[IndicadorPrudencial]
+) -> ResultadoUpsert:
+    linhas = [
+        {
+            "cod_inst": x.cod_inst,
+            "data": x.data,
+            "metrica": x.metrica.value,
+            "valor": x.valor,
+            "fonte": x.fonte,
+        }
+        for x in indicadores
+    ]
+    return _upsert(conexao, PrudencialIfData.__table__, linhas, valores=["valor"])

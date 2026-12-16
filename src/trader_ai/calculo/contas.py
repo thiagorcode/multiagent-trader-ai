@@ -6,9 +6,11 @@ Contas do plano padrão da CVM (ST_CONTA_FIXA = S, conferido no DFP 2025), plano
 - lucro: conta de 1º nível "Lucro/Prejuízo ... do Período" (3.11 no plano geral, 3.09 nos bancos
   em IFRS), a parte "Atribuído a Sócios da Empresa Controladora" quando existir;
 - D&A: DVA 7.04.01 (vem negativa) -> EBITDA = EBIT + |D&A|;
-- dívida bruta: empréstimos e financiamentos circulante 2.01.04 + não circulante 2.02.01;
+- dívida bruta: empréstimos e financiamentos circulante 2.01.04 + não circulante 2.02.01 +
+  arrendamento lançado em "Outras obrigações" (IFRS 16: arrendamento é dívida);
 - caixa: 1.01.01 (caixa e equivalentes) + 1.01.02 (aplicações financeiras);
-- FCO: 6.01 (DFC método indireto ou direto);
+- FCO: 6.01 (DFC método indireto ou direto); arrendamento pago: saídas em 6.03.XX com "arrend"
+  (IFRS 16 joga o aluguel para o financiamento; com arrendamento como dívida, o FCO o desconta);
 - capex: soma das saídas (valor < 0) em 6.02.XX que falam de imobilizado, intangível, ativo
   contratual/da concessão (energia, saneamento), infraestrutura, propriedade para investimento
   (shoppings) ou ativo biológico (agro). Conta livre: o nome varia por empresa. Linhas líquidas
@@ -36,17 +38,26 @@ class TipoPlano(StrEnum):
     SEGURADORA = "seguradora"
 
 
+class GrupoRubrica(StrEnum):
+    """Qual régua do agente Fundamentalista se aplica (chaves de rubricas_agentes.yaml)."""
+
+    NAO_FINANCEIRA = "empresas_nao_financeiras"
+    BANCO = "bancos"
+    SEGURADORA = "seguradoras"
+
+
 @dataclass(frozen=True, slots=True)
 class Fundamentos:
     """Valores em R$. Despesas vêm positivas (módulo); o resto com o sinal do demonstrativo.
     None = não se aplica ao plano ou a empresa não publicou: nunca é zero inventado."""
 
-    tipo: TipoPlano
+    tipo: TipoPlano  # layout do plano de contas (como ler), não o setor da empresa
     receita: Decimal
     lucro: Decimal  # dos controladores
     lucro_total: Decimal  # consolidado (mesma base do FCO)
     patrimonio_liquido: Decimal  # dos controladores
     patrimonio_liquido_total: Decimal  # com não controladores (capital investido no ROIC)
+    consolidado: bool = True  # False = demonstrativo individual (empresa sem consolidado)
     resultado_bruto: Decimal | None = None  # banco: da intermediação, antes da PDD
     ebit: Decimal | None = None
     ebitda: Decimal | None = None
@@ -57,6 +68,8 @@ class Fundamentos:
     caixa: Decimal | None = None
     fco: Decimal | None = None
     capex: Decimal | None = None  # positivo = dinheiro investido
+    receita_seguros: Decimal | None = None  # plano geral: 3.01.XX de prêmios/receita de seguro
+    arrendamento_pago: Decimal | None = None  # positivo; 0 = DFC sem linha de arrendamento
     receita_servicos: Decimal | None = None  # banco
     despesas_administrativas: Decimal | None = None  # banco (pessoal + administrativas), seguradora
     despesas_seguros: Decimal | None = None  # seguradora: despesas da atividade seguradora
@@ -90,6 +103,10 @@ _ADMINISTRATIVAS = re.compile(r"pessoal|administrativ", re.IGNORECASE)
 # que fica "antes da PDD" em todos os bancos (no outro layout a PDD já vem depois, em 3.04).
 _PDD = re.compile(r"(perda|\bprov(is|\b)).*cr[ée]d|liq.*duvidosa", re.IGNORECASE)
 _CAMBIAL = re.compile(r"cambia", re.IGNORECASE)
+_ARRENDAMENTO = re.compile(r"arrend", re.IGNORECASE)
+# "Receita de Seguro", "Prêmios de seguros emitidos" (Porto); não casa "corretagem de seguros"
+_RECEITA_SEGUROS = re.compile(r"^(pr[êe]mios?|receitas? (de|com) seguros?)", re.IGNORECASE)
+_SETOR_SEGUROS = re.compile(r"seguradoras", re.IGNORECASE)
 _MONETARIA = re.compile(r"monet[áa]ri", re.IGNORECASE)
 
 
@@ -119,6 +136,9 @@ def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
             total += v
         return total
 
+    bases = {x.consolidado for x in contas.values()}
+    if len(bases) > 1:
+        raise ValueError("documento mistura demonstrativo consolidado e individual")
     receita = contas.get(("DRE", "3.01"))
     if receita is None:
         raise ContaAusente("DRE 3.01")
@@ -131,12 +151,17 @@ def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
     pl = _controladores(
         contas.values(), "BPP", "patrimônio líquido", _PL, _MINORITARIOS, menos=True
     )
-    base = Fundamentos(tipo, receita.valor, lucro, lucro_total, pl, pl_total)
+    base = Fundamentos(
+        tipo, receita.valor, lucro, lucro_total, pl, pl_total, consolidado=bases.pop()
+    )
 
     if tipo is TipoPlano.BANCO:
         # os códigos de 3.04.XX mudam entre os layouts de banco: só a descrição é estável
         outras = [x for x in contas.values() if re.fullmatch(r"3\.04\.\d+", x.conta)]
-        adm = [abs(x.valor) for x in outras if _ADMINISTRATIVAS.search(x.descricao)]
+        adm = sum(
+            (abs(x.valor) for x in outras if _ADMINISTRATIVAS.search(x.descricao)), Decimal(0)
+        )
+        servicos = sum((x.valor for x in outras if _SERVICOS.search(x.descricao)), Decimal(0))
         return replace(
             base,
             resultado_bruto=_nivel1(contas.values(), "DRE", "resultado bruto", _BRUTO).valor
@@ -148,10 +173,10 @@ def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
                 ),
                 Decimal(0),
             ),
-            receita_servicos=sum(
-                (x.valor for x in outras if _SERVICOS.search(x.descricao)), Decimal(0)
-            ),
-            despesas_administrativas=sum(adm, Decimal(0)) if adm else None,
+            # 0 = o banco não separa a linha (Itaú e Santander põem tudo em "outras"): sem dado,
+            # senão a eficiência sai inventada (Santander 101%, bancos só individuais 1%)
+            receita_servicos=servicos or None,
+            despesas_administrativas=adm or None,
         )
     if tipo is TipoPlano.SEGURADORA:
         return replace(
@@ -163,9 +188,8 @@ def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
 
     ebit = obrigatoria("DRE", "3.05")
     depreciacao = valor("DVA", "7.04.01")
-    fco = valor("DFC_MI", "6.01")
-    if fco is None:
-        fco = valor("DFC_MD", "6.01")
+    dfc = "DFC_MI" if ("DFC_MI", "6.01") in contas else "DFC_MD"
+    fco = valor(dfc, "6.01")
     return replace(
         base,
         resultado_bruto=valor("DRE", "3.03"),
@@ -174,10 +198,36 @@ def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
         despesa_financeira=_despesa_financeira(contas.values()),
         lucro_antes_ir=valor("DRE", "3.07"),
         ir=valor("DRE", "3.08"),
-        divida_bruta=soma(valor("BPP", "2.01.04"), valor("BPP", "2.02.01")),
+        divida_bruta=_somar(
+            soma(valor("BPP", "2.01.04"), valor("BPP", "2.02.01")),
+            _arrendamentos_fora_de_emprestimos(contas.values()),
+        ),
         caixa=soma(valor("BPA", "1.01.01"), valor("BPA", "1.01.02")),
         fco=fco,
         capex=_capex(contas.values()),
+        receita_seguros=sum(
+            (
+                x.valor
+                for x in contas.values()
+                if x.demonstrativo == "DRE"
+                and re.fullmatch(r"3\.01\.\d+", x.conta)
+                and _RECEITA_SEGUROS.search(x.descricao)
+            ),
+            Decimal(0),
+        ),
+        arrendamento_pago=None
+        if fco is None
+        else -sum(
+            (
+                x.valor
+                for x in contas.values()
+                if x.demonstrativo == dfc
+                and re.fullmatch(r"6\.03\.\d+", x.conta)
+                and _ARRENDAMENTO.search(x.descricao)
+                and x.valor < 0
+            ),
+            Decimal(0),
+        ),
     )
 
 
@@ -205,6 +255,64 @@ def _despesa_financeira(linhas: Iterable[LinhaDemonstrativo]) -> Decimal | None:
         Decimal(0),
     )
     return -(total.valor - fora)
+
+
+def _somar(a: Decimal | None, b: Decimal) -> Decimal | None:
+    return None if a is None else a + b
+
+
+def _arrendamentos_fora_de_emprestimos(linhas: Iterable[LinhaDemonstrativo]) -> Decimal:
+    """Passivo de arrendamento (IFRS 16) lançado em "Outras obrigações" (2.01.05 / 2.02.02).
+
+    Convenção do projeto (decisão do usuário, 16/12/2026): arrendamento é dívida. O EBITDA pós
+    IFRS 16 já não paga o aluguel; deixar o passivo fora subestima a alavancagem (varejo). Quem usa
+    a conta fixa "Financiamento por Arrendamento" (2.01.04.03 / 2.02.01.03, ex.: Petrobras) já está
+    dentro de 2.01.04 / 2.02.01. Aqui entram só os nós de "arrend" mais altos da árvore: pai e
+    filho que casam ao mesmo tempo contariam duas vezes. DFP 2025: 261 das 662 empresas que o mapa
+    aceita mudaram, nenhuma para baixo (Assaí/Sendas +10,5 bi sobre 16,3; Magazine Luiza +3,6 bi;
+    WEG +0,85 bi; Petrobras igual). "Arrendamentos e concessões" (ferrovias, portos) traz junto a
+    outorga a pagar, que também é dívida.
+    shortcut: só 2.01.05/2.02.02; ~20 empresas lançam arrendamento em fornecedores/outras contas
+    (2.02.04, 2.01.06...) onde também há provisões de arrendamento; ampliar com filtro de provisão
+    se a dívida dessas empresas errar no filtro de alavancagem.
+    """
+    candidatas = [
+        x
+        for x in linhas
+        if x.demonstrativo == "BPP"
+        and x.conta.startswith(("2.01.05.", "2.02.02."))
+        and _ARRENDAMENTO.search(x.descricao)
+    ]
+    codigos = {x.conta for x in candidatas}
+    topo = [
+        x
+        for x in candidatas
+        if not any(x.conta.startswith(c + ".") for c in codigos if c != x.conta)
+    ]
+    return sum((x.valor for x in topo), Decimal(0))
+
+
+def grupo_rubrica(f: Fundamentos, setor_cvm: str | None) -> GrupoRubrica:
+    """Régua da empresa: o layout manda, e o setor do cadastro da CVM corrige quem publica no
+    plano geral sem ser indústria. Seguradora no plano geral (Porto: receita de seguro 32,6 bi)
+    ou holding de seguros (Caixa Seguridade: receita 0, lucro por equivalência) usa a régua de
+    seguradora, só com ROE: o índice combinado não sai do plano geral (sinistro misturado em
+    "outras despesas"). Corretora (Wiz, Qualicorp: receita de serviços, mesmo setor) segue
+    indústria: não assume risco de seguro, o mercado a avalia por margem/ROE/caixa (decisão do
+    usuário, 16/12/2026).
+    shortcut: holding de banco no plano geral ("Emp. Adm. Part. - Bancos") fica como indústria;
+    tratar quando aparecer uma no universo filtrado."""
+    if f.tipo is TipoPlano.BANCO:
+        return GrupoRubrica.BANCO
+    if f.tipo is TipoPlano.SEGURADORA:
+        return GrupoRubrica.SEGURADORA
+    if (
+        setor_cvm
+        and _SETOR_SEGUROS.search(setor_cvm)
+        and (f.receita <= 0 or (f.receita_seguros or 0) > 0)
+    ):
+        return GrupoRubrica.SEGURADORA
+    return GrupoRubrica.NAO_FINANCEIRA
 
 
 def _modulo(v: Decimal | None) -> Decimal | None:

@@ -1,6 +1,7 @@
 """Modelo de `config/config_carteira.yaml`: perfil, limites, pesos, vetos, cadência e matriz."""
 
 import math
+from decimal import Decimal
 from typing import Literal, Self
 
 from pydantic import Field, PositiveFloat, PositiveInt, model_validator
@@ -248,6 +249,23 @@ class MatrizSensibilidade(Modelo):
         return self.setores[setor][self.colunas.index(fator)]
 
 
+# ---------------------------------------------------------------- 11. nota setorial do macro
+
+
+class ChoqueFator(Modelo):
+    """Como medir o choque de um fator: (cenário - hoje) / escala, absoluto ou relativo."""
+
+    variacao: Literal["absoluta", "relativa"]
+    escala: Decimal = Field(gt=0)
+
+
+class NotaSetorialMacro(Modelo):
+    """Parâmetros de 5 + k x soma(sensibilidade x choque). Uma entrada por coluna da matriz."""
+
+    k: Decimal = Field(gt=0)
+    fatores: dict[str, ChoqueFator] = Field(min_length=1)
+
+
 # ---------------------------------------------------------------- raiz
 
 
@@ -266,6 +284,18 @@ class ConfigCarteira(Modelo):
     agentes: tuple[Agente, ...]
     fatores: Fatores
     matriz_sensibilidade: MatrizSensibilidade
+    nota_setorial_macro: NotaSetorialMacro
+
+    @model_validator(mode="after")
+    def _escala_por_coluna(self) -> Self:
+        colunas = set(self.matriz_sensibilidade.colunas)
+        fatores = set(self.nota_setorial_macro.fatores)
+        if colunas != fatores:
+            raise ValueError(
+                f"nota_setorial_macro.fatores difere das colunas da matriz: "
+                f"faltam {sorted(colunas - fatores)}, sobram {sorted(fatores - colunas)}"
+            )
+        return self
 
     @model_validator(mode="after")
     def _agentes_unicos(self) -> Self:

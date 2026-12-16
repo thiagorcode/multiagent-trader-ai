@@ -17,10 +17,18 @@ HOJE = date(2026, 12, 15)
 @pytest.mark.parametrize(
     ("hoje", "dfp", "itr"),
     [
-        (date(2026, 12, 15), [2021, 2022, 2023, 2024, 2025], [2025, 2026]),
-        (date(2027, 3, 31), [2021, 2022, 2023, 2024, 2025], [2025, 2026]),  # DFP 2026 ainda não
-        (date(2027, 4, 1), [2022, 2023, 2024, 2025, 2026], [2025, 2026]),
-        (date(2027, 6, 1), [2022, 2023, 2024, 2025, 2026], [2026, 2027]),  # ITR 1T27 publicado
+        (date(2026, 12, 15), [2020, 2021, 2022, 2023, 2024, 2025], [2025, 2026]),
+        (
+            date(2027, 3, 31),
+            [2020, 2021, 2022, 2023, 2024, 2025],
+            [2025, 2026],
+        ),  # DFP 2026 ainda não
+        (date(2027, 4, 1), [2021, 2022, 2023, 2024, 2025, 2026], [2025, 2026]),
+        (
+            date(2027, 6, 1),
+            [2021, 2022, 2023, 2024, 2025, 2026],
+            [2026, 2027],
+        ),  # ITR 1T27 publicado
     ],
 )
 def test_anos_seguem_os_prazos_da_cvm(hoje: date, dfp: list[int], itr: list[int]) -> None:
@@ -66,6 +74,7 @@ def test_anos_antigos_sao_pulados_e_recentes_recoletados(banco: BancoTeste) -> N
     fonte = FonteFalsa()
     r = coletar_balancos(fonte, "falsa", app, HOJE)
     assert [(x.alvo, x.resultado.novas if x.resultado else None) for x in r] == [
+        ("dfp_2020", 1),
         ("dfp_2021", 1),
         ("dfp_2022", 1),
         ("dfp_2023", 1),
@@ -78,7 +87,7 @@ def test_anos_antigos_sao_pulados_e_recentes_recoletados(banco: BancoTeste) -> N
     r = coletar_balancos(fonte, "falsa", app, HOJE)
     assert fonte.pedidos == [(2025, False), (2025, True), (2026, True)]
     assert all(x.resultado and x.resultado.novas == 0 for x in r)
-    assert _um(app, "SELECT count(*) FROM demonstrativos") == 7
+    assert _um(app, "SELECT count(*) FROM demonstrativos") == 8
 
 
 def test_ano_que_falhou_e_refeito_e_nao_derruba_os_outros(banco: BancoTeste) -> None:
@@ -86,7 +95,7 @@ def test_ano_que_falhou_e_refeito_e_nao_derruba_os_outros(banco: BancoTeste) -> 
     fonte = FonteFalsa()
     fonte.fora_do_ar.add((2022, False))
     r = coletar_balancos(fonte, "falsa", app, HOJE)
-    assert [x.alvo for x in r if x.erro] == ["dfp_2022"] and len(r) == 7
+    assert [x.alvo for x in r if x.erro] == ["dfp_2022"] and len(r) == 8
     fonte.fora_do_ar.clear()
     fonte.pedidos.clear()
     coletar_balancos(fonte, "falsa", app, HOJE)
