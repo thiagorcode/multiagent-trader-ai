@@ -14,7 +14,10 @@ CADASTRO = CadastroAtivos.model_validate(
     {
         "versao": 1,
         "setor_cvm": {"Petróleo e Gás": "Petroleo_Gas", "Bancos": "Bancos"},
-        "setor_por_ticker": {"VBBR3": "Petroleo_Gas"},
+        "setor_por_ticker": {
+            "VBBR3": "Petroleo_Gas",
+            "PETR3": {"setor": None, "motivo": "classe sem setor (teste)"},
+        },
         "cnpj_por_ticker": {"CSNA3": {"cnpj": "33.042.730/0001-04", "evidencia": "x"}},
     }
 )
@@ -59,7 +62,13 @@ def test_ativo_aprovado_com_setor_da_holding_e_classes_separadas() -> None:
     assert a.aprovado and a.liquidez_media == Decimal("21000000.00")
     assert (a.cnpj, a.nome, a.setor) == (PETRO, "PETROBRAS", "Petroleo_Gas")  # prefixo removido
     assert not a.is_small_cap and a.data_referencia == date(2026, 12, 16)
-    assert _um("PETR3").setor == "Petroleo_Gas"
+    assert _um("PETR4").setor == "Petroleo_Gas"
+
+
+def test_override_sem_setor_vence_o_setor_cvm() -> None:
+    a = _um("PETR3")  # o setor CVM daria Petroleo_Gas
+    assert (a.setor, a.motivo_sem_setor, a.cnpj) == (None, "classe sem setor (teste)", PETRO)
+    assert a.aprovado
 
 
 def test_dia_sem_negocio_conta_zero_no_adtv() -> None:

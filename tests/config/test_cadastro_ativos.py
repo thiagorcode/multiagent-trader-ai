@@ -1,5 +1,6 @@
 """Cadastro dos ativos (config/cadastro_ativos.yaml): todo destino é setor da matriz."""
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,9 @@ def test_arquivo_versionado_e_valido() -> None:
     cadastro = carregar_cadastro_ativos(CONFIG)
     assert cadastro.setor_cvm["Bancos"] == "Bancos"
     assert cadastro.cnpj_por_ticker["CSNA3"].cnpj == "33.042.730/0001-04"
+    assert cadastro.cnpj_por_ticker["MBRF3"].inicio_listagem == date(2007, 6, 29)
+    qual = cadastro.setor_por_ticker["QUAL3"]
+    assert not isinstance(qual, str) and qual.setor is None and "não é seguradora" in qual.motivo
 
 
 def _copia_com(tmp_path: Path, antes: str, depois: str) -> Path:
@@ -31,6 +35,8 @@ def _copia_com(tmp_path: Path, antes: str, depois: str) -> Path:
         ('"Bancos": Bancos', '"Bancos": Banco', "fora da matriz_sensibilidade: ['Banco']"),
         ("KEPL3: Bens_de_Capital", "KEPL3: Maquinas", "['Maquinas']"),
         ("KEPL3:", "kepl3:", "String should match pattern"),
+        ("KEPL3: Bens_de_Capital", "KEPL3: { setor: null }", "motivo"),  # sem setor exige motivo
+        ("KEPL3: Bens_de_Capital", "KEPL3: null", "setor_por_ticker"),
         ('cnpj: "33.042.730/0001-04"', 'cnpj: "33042730000104"', "String should match pattern"),
     ],
 )

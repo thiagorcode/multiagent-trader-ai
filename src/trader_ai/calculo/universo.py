@@ -101,8 +101,8 @@ def _setor(
     ticker: str, cnpj: str | None, empresa: EmpresaCadastro | None, cadastro: CadastroAtivos
 ) -> tuple[str | None, str | None]:
     """(setor da matriz, None) ou (None, motivo)."""
-    if setor := cadastro.setor_por_ticker.get(ticker):
-        return setor, None
+    if (manual := cadastro.setor_por_ticker.get(ticker)) is not None:
+        return (manual, None) if isinstance(manual, str) else (None, manual.motivo)
     if cnpj is None:
         return None, "sem CNPJ: ticker sem código válido no FCA"
     if empresa is None:
