@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from trader_ai.calculo.contas import Fundamentos, GrupoRubrica
-from trader_ai.calculo.fundamentalista import NotaCalculada, Situacao
+from trader_ai.calculo.fundamentalista import EntradaFundamentalista, NotaCalculada, Situacao
 from trader_ai.calculo.indicadores import divida_liquida_ebitda, ebitda_negativo_com_divida
 from trader_ai.config.carteira import Liquidez, Vetos
 
@@ -41,12 +41,13 @@ def vetos_deterministicos(
     liquidez: Liquidez,
     *,
     nota: NotaCalculada,
-    serie: Sequence[Fundamentos],
+    entrada: EntradaFundamentalista,
     adtv_brl: Decimal | None,
     small_cap: bool | None,
     eventos: Collection[str] | None,
 ) -> ResultadoVetos:
-    """`serie`: DFPs anuais em ordem cronológica, anos consecutivos (a mesma da nota)."""
+    """`entrada`: a mesma da nota (série já validada: anos consecutivos)."""
+    serie = entrada.serie
     vetos: list[Veto] = []
     alertas: list[str] = []
 
@@ -95,6 +96,8 @@ def vetos_deterministicos(
                 Veto("liquidez", f"ADTV R$ {adtv_brl:,.0f} < mínimo {tipo} R$ {minimo:,.0f}")
             )
 
+    # shortcut: "eventos não verificados" sai por ativo (repete em todos); virar um alerta por
+    # execução quando existir o chamador que monta a execução.
     if eventos is None:
         alertas.append(
             f"eventos não verificados (sem fonte): {', '.join(regras.eventos_desqualificantes)}"

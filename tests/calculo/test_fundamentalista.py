@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -47,6 +48,10 @@ def _serie(**ultimo: Decimal | None) -> list[Fundamentos]:
     return anos
 
 
+def _entrada(serie: list[Fundamentos], **kw: Any) -> EntradaFundamentalista:
+    return EntradaFundamentalista(serie, list(range(2020, 2020 + len(serie))), **kw)
+
+
 def _nota(
     entrada: EntradaFundamentalista, grupo: GrupoRubrica = GrupoRubrica.NAO_FINANCEIRA
 ) -> NotaCalculada:
@@ -58,7 +63,7 @@ def _sub(nota: NotaCalculada, nome: str) -> NotaSubcriterio:
 
 
 def test_industria_completa() -> None:
-    n = _nota(EntradaFundamentalista(_serie(), ipca_acumulado=D("0.30")))
+    n = _nota(_entrada(_serie(), ipca_acumulado=D("0.30")))
     rent, divida, margens, cresc, caixa = (
         _sub(n, k)
         for k in ("rentabilidade", "endividamento", "margens", "crescimento", "geracao_caixa")
@@ -83,7 +88,7 @@ def test_industria_completa() -> None:
 
 
 def test_sem_dado_renormaliza_acima_do_minimo() -> None:
-    n = _nota(EntradaFundamentalista(_serie(), ipca_acumulado=None))  # crescimento sem dado
+    n = _nota(_entrada(_serie(), ipca_acumulado=None))  # crescimento sem dado
     assert _sub(n, "crescimento").situacao is Situacao.SEM_DADO
     assert "cagr_real_receita" in (_sub(n, "crescimento").motivo or "")
     assert n.fracao_com_dado == D("0.65") / D("0.80")  # 0,8125 >= 0,7
@@ -92,7 +97,7 @@ def test_sem_dado_renormaliza_acima_do_minimo() -> None:
 
 def test_abaixo_do_minimo_nao_vira_neutro() -> None:
     serie = _serie(ebitda=None)  # sem D&A: endividamento sem dado
-    n = _nota(EntradaFundamentalista(serie, ipca_acumulado=None))
+    n = _nota(_entrada(serie, ipca_acumulado=None))
     assert n.fracao_com_dado == D("0.40") / D("0.80")
     assert n.nota is None
     assert "50%" in n.alertas[0] and "endividamento" in n.alertas[0]
@@ -101,14 +106,14 @@ def test_abaixo_do_minimo_nao_vira_neutro() -> None:
 def test_crescimento_com_um_indicador_so() -> None:
     serie = _serie()
     serie[0] = replace(serie[0], lucro=D(-10))  # prejuízo na base: CAGR do lucro sem sentido
-    cresc = _sub(_nota(EntradaFundamentalista(serie, ipca_acumulado=D("0.30"))), "crescimento")
+    cresc = _sub(_nota(_entrada(serie, ipca_acumulado=D("0.30"))), "crescimento")
     assert cresc.situacao is Situacao.CALCULADA and cresc.nota == D(7)
     assert cresc.motivo == "sem valor (dado ausente ou base <= 0): cagr_real_lucro"
 
 
 def test_divida_acima_do_limite_e_veto() -> None:
     serie = _serie(caixa=D(-400))  # DL 1000 / 250 = 4
-    n = _nota(EntradaFundamentalista(serie))
+    n = _nota(_entrada(serie))
     assert _sub(n, "endividamento").situacao is Situacao.VETO
     r = _vetos(n, serie)
     assert [v.regra for v in r.vetos] == ["divida_liquida_ebitda_max", "regua.endividamento"]
@@ -116,14 +121,14 @@ def test_divida_acima_do_limite_e_veto() -> None:
 
 def test_ebitda_negativo_com_divida_e_veto() -> None:
     serie = _serie(ebitda=D(-10))
-    n = _nota(EntradaFundamentalista(serie))
+    n = _nota(_entrada(serie))
     assert _sub(n, "endividamento").situacao is Situacao.VETO
     assert "ebitda_negativo_com_divida" in [v.regra for v in _vetos(n, serie).vetos]
 
 
 def test_caixa_liquido_com_ebitda_negativo_fica_sem_dado() -> None:
     serie = _serie(ebitda=D(-10), caixa=D(700))
-    n = _nota(EntradaFundamentalista(serie))
+    n = _nota(_entrada(serie))
     assert _sub(n, "endividamento").situacao is Situacao.SEM_DADO
     assert _vetos(n, serie).vetos == ()
 
@@ -133,7 +138,7 @@ def test_banco_ancoras_e_alerta_prudencial() -> None:
         TipoPlano.BANCO, D(500), D(18), D(18), D(100), D(100),
         resultado_bruto=D(200), receita_servicos=D(50), despesas_administrativas=D(100),
     )  # fmt: skip
-    entrada = EntradaFundamentalista(
+    entrada = _entrada(
         [banco] * 3,
         prudencial={
             MetricaPrudencial.CARTEIRA_INADIMPLIDA: D(3),
@@ -158,7 +163,7 @@ def test_banco_ancoras_e_alerta_prudencial() -> None:
 def test_seguradora_sem_regua_de_roe() -> None:
     seg = Fundamentos(TipoPlano.SEGURADORA, D(1000), D(150), D(150), D(1000), D(1000),
                       despesas_seguros=D(700), despesas_administrativas=D(200))  # fmt: skip
-    n = _nota(EntradaFundamentalista([seg] * 3), GrupoRubrica.SEGURADORA)
+    n = _nota(_entrada([seg] * 3), GrupoRubrica.SEGURADORA)
     assert _sub(n, "rentabilidade").situacao is Situacao.SEM_REGUA
     assert _sub(n, "subscricao").nota == D(7)  # 90%
     assert n.nota is None and n.fracao_com_dado == D("0.5")
@@ -178,7 +183,7 @@ def _vetos(
         CONFIG.vetos,
         CONFIG.universo.liquidez,
         nota=n,
-        serie=serie,
+        entrada=_entrada(serie),
         adtv_brl=adtv_brl,
         small_cap=small_cap,
         eventos=None if sem_eventos else (eventos or []),
@@ -187,7 +192,7 @@ def _vetos(
 
 def test_prejuizo_no_limite_passa_e_acima_veta() -> None:
     serie = _serie()
-    n = _nota(EntradaFundamentalista(serie))
+    n = _nota(_entrada(serie))
     dois = [*serie[:-4], *(replace(f, lucro=D(-1)) for f in serie[-2:]), *serie[-4:-2]]
     assert _vetos(n, dois).vetos == ()  # 2 de 4: máximo é 2
     tres = [*serie[:-3], *(replace(f, lucro=D(-1)) for f in serie[-3:])]
@@ -206,20 +211,20 @@ def test_prejuizo_no_limite_passa_e_acima_veta() -> None:
 )
 def test_liquidez(valor: int, small: bool, vetado: bool) -> None:
     serie = _serie()
-    r = _vetos(_nota(EntradaFundamentalista(serie)), serie, adtv_brl=D(valor), small_cap=small)
+    r = _vetos(_nota(_entrada(serie)), serie, adtv_brl=D(valor), small_cap=small)
     assert ([v.regra for v in r.vetos] == ["liquidez"]) is vetado
 
 
 def test_sem_dado_de_liquidez_e_eventos_vira_alerta() -> None:
     serie = _serie()
-    r = _vetos(_nota(EntradaFundamentalista(serie)), serie, adtv_brl=None, sem_eventos=True)
+    r = _vetos(_nota(_entrada(serie)), serie, adtv_brl=None, sem_eventos=True)
     assert r.vetos == ()
     assert [a.split(" ")[0] for a in r.alertas] == ["liquidez", "eventos"]
 
 
 def test_evento_desqualificante() -> None:
     serie = _serie()
-    n = _nota(EntradaFundamentalista(serie))
+    n = _nota(_entrada(serie))
     assert [v.regra for v in _vetos(n, serie, eventos=["recuperacao_judicial"]).vetos] == [
         "evento.recuperacao_judicial"
     ]
@@ -237,17 +242,34 @@ def test_evento_desqualificante() -> None:
 )
 def test_divida_sem_dado_vira_alerta(mudanca: dict[str, Decimal | None], motivo: str) -> None:
     serie = _serie(**mudanca)
-    r = _vetos(_nota(EntradaFundamentalista(serie)), serie)
+    r = _vetos(_nota(_entrada(serie)), serie)
     assert r.vetos == ()
     assert f"dívida/EBITDA não verificada: {motivo}" in r.alertas
 
 
 def test_divida_sem_serie_vira_alerta() -> None:
-    n = _nota(EntradaFundamentalista([]))
+    n = _nota(_entrada([]))
     assert "dívida/EBITDA não verificada: sem DFP" in _vetos(n, []).alertas
 
 
 def test_caixa_liquido_com_ebitda_negativo_nao_alerta_divida() -> None:
     serie = _serie(ebitda=D(-10), caixa=D(700))
-    alertas = _vetos(_nota(EntradaFundamentalista(serie)), serie).alertas
+    alertas = _vetos(_nota(_entrada(serie)), serie).alertas
     assert not any("dívida" in a for a in alertas)
+
+
+def test_ano_faltando_no_meio_falha() -> None:
+    with pytest.raises(ValueError, match="ano faltando"):
+        EntradaFundamentalista(_serie()[:3], [2020, 2021, 2023])
+    with pytest.raises(ValueError, match="3 DFPs para 2 anos"):
+        EntradaFundamentalista(_serie()[:3], [2020, 2021])
+
+
+def test_ultimo_dfp_velho_alerta() -> None:
+    serie = _serie()
+    velho = EntradaFundamentalista(serie, list(range(2019, 2025)), ano_esperado=2025)
+    assert "último DFP é de 2024, esperado 2025" in _nota(velho).alertas
+    em_dia = EntradaFundamentalista(serie, list(range(2020, 2026)), ano_esperado=2025)
+    assert not any("último DFP" in a for a in _nota(em_dia).alertas)
+    vazia = EntradaFundamentalista([], [], ano_esperado=2025)
+    assert "último DFP é de nenhum ano, esperado 2025" in _nota(vazia).alertas

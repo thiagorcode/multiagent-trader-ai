@@ -79,15 +79,33 @@ class NotaCalculada:
 
 @dataclass(frozen=True, slots=True)
 class EntradaFundamentalista:
-    """`serie`: DFPs anuais em ordem cronológica, anos consecutivos (quem monta garante).
+    """`serie`: DFPs anuais em ordem cronológica; `anos`: o ano de cada um (mesmo tamanho,
+    consecutivos, senão ValueError: um ano faltando no meio faria a média de 3 anos ou o CAGR de 5
+    cobrirem outro período sem aviso). `ano_esperado`: ano do DFP mais recente que já devia
+    existir; se o último for outro, alerta (dado velho, ex.: DM Financeira com 2024 em dez/2026).
     `ipca_acumulado`: IPCA no período do CAGR (fração), None = sem dado.
     `prudencial`: último trimestre publicado do conglomerado (bancos); `prudencial_antes`:
     métricas que o conglomerado já publicou em trimestres anteriores."""
 
     serie: Sequence[Fundamentos]
+    anos: Sequence[int]
+    ano_esperado: int | None = None
     ipca_acumulado: Decimal | None = None
     prudencial: Mapping[MetricaPrudencial, Decimal] = field(default_factory=dict)
     prudencial_antes: Collection[MetricaPrudencial] = ()
+
+    def __post_init__(self) -> None:
+        if len(self.anos) != len(self.serie):
+            raise ValueError(f"{len(self.serie)} DFPs para {len(self.anos)} anos")
+        esperado = list(range(self.anos[0], self.anos[0] + len(self.anos))) if self.anos else []
+        if list(self.anos) != esperado:
+            raise ValueError(f"DFPs fora de ordem ou com ano faltando: {list(self.anos)}")
+
+    def alertas(self) -> list[str]:
+        ultimo = self.anos[-1] if self.anos else None
+        if self.ano_esperado is None or ultimo == self.ano_esperado:
+            return []
+        return [f"último DFP é de {ultimo or 'nenhum ano'}, esperado {self.ano_esperado}"]
 
 
 Valores = Callable[[EntradaFundamentalista], dict[str, Decimal | None]]
@@ -120,6 +138,8 @@ INDICADORES: dict[tuple[GrupoRubrica, str], Valores] = {
     (GrupoRubrica.NAO_FINANCEIRA, "rentabilidade"): lambda e: {
         "roic_medio_3a": media(e.serie, roic, ANOS_MEDIA)
     },
+    # shortcut: dívida/EBITDA e eficiência pelo último DFP, não pelos últimos 12 meses (LTM);
+    # trocar por LTM quando a série tiver os ITRs dos 4 últimos trimestres.
     (GrupoRubrica.NAO_FINANCEIRA, "endividamento"): _ultimo(divida_liquida_ebitda),
     (GrupoRubrica.NAO_FINANCEIRA, "margens"): lambda e: {
         "margem_ebit": margem_ebit(e.serie[-1]) if e.serie else None,
@@ -139,7 +159,7 @@ INDICADORES: dict[tuple[GrupoRubrica, str], Valores] = {
     (GrupoRubrica.BANCO, "inadimplencia"): lambda e: {
         "inadimplida_sobre_carteira": _inadimplencia(e.prudencial)
     },
-    (GrupoRubrica.BANCO, "eficiencia"): _ultimo(eficiencia_bancaria),
+    (GrupoRubrica.BANCO, "eficiencia"): _ultimo(eficiencia_bancaria),  # shortcut: idem (LTM)
     (GrupoRubrica.SEGURADORA, "rentabilidade"): lambda e: {
         "roe_medio_3a": media(e.serie, roe, ANOS_MEDIA)
     },
@@ -200,13 +220,17 @@ def nota_fundamentalista(
             s = replace(s, situacao=Situacao.VETO, motivo="EBITDA <= 0 com dívida líquida > 0")
         subs.append(s)
 
-    alertas = _alertas_prudenciais(entrada) if grupo is GrupoRubrica.BANCO else []
+    alertas = entrada.alertas()
+    if grupo is GrupoRubrica.BANCO:
+        alertas += _alertas_prudenciais(entrada)
     alertas += [
         f"{s.nome} sem régua: aguardando decisão do usuário"
         for s in subs
         if s.situacao is Situacao.SEM_REGUA
     ]
     com_regua = [s for s in subs if s.situacao is not Situacao.A_INTERPRETAR]
+    # shortcut: subcritério em VETO fica fora da média (conta como sem nota): o ativo já sai pelo
+    # veto; dar nota a ele quando o dashboard mostrar a nota de ativos vetados.
     com_nota = [s for s in com_regua if s.nota is not None]
     peso_regua = sum((s.peso for s in com_regua), Decimal(0))
     peso_nota = sum((s.peso for s in com_nota), Decimal(0))
