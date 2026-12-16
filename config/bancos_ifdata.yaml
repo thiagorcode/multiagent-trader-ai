@@ -1,0 +1,39 @@
+# Ligação banco listado (CNPJ no cadastro da CVM) -> conglomerado prudencial no IF.data do BCB.
+# Conferida à mão em dez/2026 contra IfDataCadastro(AnoMes=202506): para cada linha, o CNPJ da
+# CVM é o CodInst da instituição E o CnpjInstituicaoLider do conglomerado (a listada lidera o
+# conglomerado, então as métricas são dela). Itaú: o líder é a própria holding (60.872.504),
+# não o Itaú Unibanco S.A. (60.701.190).
+#
+# Fora de propósito (não casam com segurança):
+# - Banco Mercantil de Investimentos (34.169.557), Mercantil Financeira (33.040.601), Banco RCI
+#   (62.307.848), Bradesco Leasing (47.509.120), Dibens Leasing (65.654.303), Banco Pan
+#   (59.285.411) e Banco Nacional (17.157.777): estão no conglomerado de outra listada (Mercantil,
+#   Santander, Bradesco, Itaú, BTG); as métricas seriam as da controladora.
+# - 03.767.538, 16.838.421, 42.737.954: publicam no plano de bancos na CVM, mas não estão no
+#   IfDataCadastro de 202506 nem em empresas_cvm; sem como conferir.
+# - Itaúsa, Alfa Holdings, BRBI BR Partners, Santa Catarina Part., Caixa Adm. Dív. Pública,
+#   Investimentos Bemge, B100: holdings/outras sem conglomerado prudencial próprio no IF.data.
+# - Cielo: instituição de pagamento, não banco (rubrica de bancos não se aplica).
+# - Inter (Inter&Co é BDR, fora do cadastro de companhias abertas): sem CNPJ da CVM para ligar.
+versao: 1
+bancos:
+  - { cnpj: "60.872.504/0001-23", conglomerado: C0080099, evidencia: "ITAÚ UNIBANCO HOLDING S.A., líder 60872504" }
+  - { cnpj: "60.746.948/0001-12", conglomerado: C0080075, evidencia: "BANCO BRADESCO S.A., líder 60746948" }
+  - { cnpj: "00.000.000/0001-91", conglomerado: C0080329, evidencia: "BANCO DO BRASIL S.A., líder 00000000" }
+  - { cnpj: "90.400.888/0001-42", conglomerado: C0080185, evidencia: "BANCO SANTANDER (BRASIL) S.A., líder 90400888" }
+  - { cnpj: "30.306.294/0001-45", conglomerado: C0080336, evidencia: "BANCO BTG PACTUAL S.A., líder 30306294" }
+  - { cnpj: "92.702.067/0001-96", conglomerado: C0080154, evidencia: "BANCO DO ESTADO DO RIO GRANDE DO SUL S.A., líder 92702067" }
+  - { cnpj: "28.195.667/0001-06", conglomerado: C0080312, evidencia: "BANCO ABC BRASIL S.A., líder 28195667" }
+  - { cnpj: "62.144.175/0001-20", conglomerado: C0080374, evidencia: "BANCO PINE S.A., líder 62144175" }
+  - { cnpj: "17.184.037/0001-10", conglomerado: C0080123, evidencia: "BANCO MERCANTIL DO BRASIL S.A., líder 17184037" }
+  - { cnpj: "61.186.680/0001-74", conglomerado: C0080178, evidencia: "BANCO BMG S.A., líder 61186680" }
+  - { cnpj: "00.000.208/0001-00", conglomerado: C0080288, evidencia: "BRB - BANCO DE BRASILIA S.A., líder 00000208" }
+  - { cnpj: "04.902.979/0001-44", conglomerado: C0081249, evidencia: "BANCO DA AMAZONIA S.A., líder 04902979" }
+  - { cnpj: "62.232.889/0001-90", conglomerado: C0081744, evidencia: "BANCO DAYCOVAL S.A., líder 62232889" }
+  - { cnpj: "13.009.717/0001-46", conglomerado: C0081634, evidencia: "BANCO DO ESTADO DE SERGIPE S.A., líder 13009717" }
+  - { cnpj: "04.913.711/0001-08", conglomerado: C0081586, evidencia: "BANCO DO ESTADO DO PARÁ S.A., líder 04913711" }
+  - { cnpj: "07.237.373/0001-20", conglomerado: C0081593, evidencia: "BANCO DO NORDESTE DO BRASIL S.A., líder 07237373" }
+  - { cnpj: "59.588.111/0001-03", conglomerado: C0080484, evidencia: "BANCO VOTORANTIM S.A., líder 59588111" }
+  - { cnpj: "28.127.603/0001-78", conglomerado: C0080147, evidencia: "BANESTES S.A. BANCO DO ESTADO DO ESPIRITO SANTO, líder 28127603" }
+  - { cnpj: "14.388.334/0001-99", conglomerado: C0080233, evidencia: "PARANÁ BANCO S.A., líder 14388334" }
+  - { cnpj: "91.669.747/0001-92", conglomerado: C0083467, evidencia: "DM FINANCEIRA S.A. - CRÉDITO, FINANCIAMENTO E INVESTIMENTO, líder 91669747" }

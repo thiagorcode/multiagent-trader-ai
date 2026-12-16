@@ -119,6 +119,36 @@ class ComposicaoIndice(Base):
     coletado_em: Mapped[datetime] = _agora()
 
 
+class EmpresaCvm(Base):
+    """Cadastro de companhias abertas da CVM: o setor declarado decide a rubrica (ex.: seguradora
+    que publica no plano geral)."""
+
+    __tablename__ = "empresas_cvm"
+    cnpj: Mapped[str] = mapped_column(String(18), primary_key=True)
+    cd_cvm: Mapped[str] = mapped_column(String(10))
+    nome: Mapped[str] = mapped_column(Text)
+    setor: Mapped[str] = mapped_column(Text)
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
+class PrudencialIfData(Base):
+    """Métrica prudencial de um conglomerado no fim do trimestre (IF.data do BCB), formato longo.
+
+    `cod_inst` é o código do IF.data (ex.: "C0080099"); a ligação com o CNPJ da CVM fica em
+    config/bancos_ifdata.yaml. Bruto de propósito: a inadimplência é guardada como os dois saldos
+    (inadimplida e total) e a fração sai no `calculo`.
+    """
+
+    __tablename__ = "indicadores_prudenciais"
+    cod_inst: Mapped[str] = mapped_column(String(10), primary_key=True)
+    data: Mapped[date] = mapped_column(Date, primary_key=True)
+    metrica: Mapped[str] = mapped_column(String(40), primary_key=True)
+    valor: Mapped[Decimal]
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
 class Demonstrativo(Base):
     """Linha bruta dos demonstrativos da CVM (DFP/ITR): uma conta de um documento.
 
@@ -377,8 +407,10 @@ TABELAS_COLETA = frozenset(
         "ativos",
         "series_macro",
         "expectativas_focus",
+        "empresas_cvm",
         "composicao_indices",
         "demonstrativos",
+        "indicadores_prudenciais",
         "precos_diarios",
         "benchmarks_diarios",
         "cota_diaria",

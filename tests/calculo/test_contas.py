@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from trader_ai.calculo.contas import ContaAusente, TipoPlano, mapear
+from trader_ai.calculo.contas import ContaAusente, GrupoRubrica, TipoPlano, grupo_rubrica, mapear
 from trader_ai.interfaces import LinhaDemonstrativo
 
 REF, INI = date(2025, 12, 31), date(2025, 1, 1)
@@ -84,7 +84,8 @@ def test_banco_em_ifrs_lucro_na_3_09_e_pl_na_2_08() -> None:
     )
     assert (f.ebit, f.ebitda, f.divida_bruta, f.caixa, f.fco, f.capex) == (None,) * 6
     assert f.resultado_bruto == Decimal(167780)  # PDD (-28.833) devolvida: "antes da PDD"
-    assert (f.receita_servicos, f.despesas_administrativas) == (Decimal(0), Decimal(79176))
+    # serviços = 0: o Itaú não separa a linha -> sem dado (eficiência None, não inventada)
+    assert (f.receita_servicos, f.despesas_administrativas) == (None, Decimal(79176))
     assert f.patrimonio_liquido_total == Decimal(214000)
 
 
@@ -287,3 +288,107 @@ def test_pdd_nao_pega_provenientes() -> None:
     ]
     f = mapear([*base, _l("DRE", "3.02.04", "Despesas provenientes de cessão de créditos", "-80")])
     assert f.resultado_bruto == Decimal(300)
+
+
+def test_arrendamento_em_outras_obrigacoes_entra_na_divida() -> None:
+    """Decisão do usuário (IFRS 16): arrendamento é dívida. Magazine Luiza 2025: 0,454 + 3,130 bi em
+    "Outras obrigações" (R$ milhões aqui); só o nó mais alto que casa conta (sem pai + filho)."""
+    f = mapear(
+        [
+            *WEG,
+            _l("BPP", "2.01.05.02.06", "Arrendamento Mercantil", "453.895"),
+            _l("BPP", "2.02.02.02.04", "Arrendamento Mercantil", "3129.977"),
+            _l("BPP", "2.02.02.02.04.01", "Arrendamento Mercantil - lojas", "3000"),
+            _l("BPP", "2.02.02.02.09", "Fornecedores", "999"),
+        ]
+    )
+    assert f.divida_bruta == Decimal("4590.822") + Decimal("453.895") + Decimal("3129.977")
+
+
+def test_arrendamento_ja_em_emprestimos_nao_conta_duas_vezes() -> None:
+    """Petrobras usa a conta fixa 2.02.01.03 "Financiamento por Arrendamento", dentro de 2.02.01."""
+    f = mapear([*WEG, _l("BPP", "2.02.01.03", "Financiamento por Arrendamento", "500")])
+    assert f.divida_bruta == Decimal("4590.822")
+
+
+@pytest.mark.parametrize(
+    ("linhas_dre", "setor", "grupo"),
+    [
+        # Porto Seguro 2025: plano geral, receita de seguro em 3.01.07
+        (
+            [
+                ("3.01", "Receita de Venda de Bens e/ou Serviços", "40883"),
+                ("3.01.03", "Receitas de operações de crédito", "4702"),
+                ("3.01.07", "Receita de Seguro", "32642"),
+            ],
+            "Seguradoras e Corretoras",
+            GrupoRubrica.SEGURADORA,
+        ),
+        # Caixa Seguridade: holding, receita 0, lucro por equivalência
+        (
+            [("3.01", "Receita de Venda de Bens e/ou Serviços", "0")],
+            "Emp. Adm. Part. - Seguradoras e Corretoras",
+            GrupoRubrica.SEGURADORA,
+        ),
+        # Wiz: corretora, receita de serviços -> régua de indústria
+        (
+            [("3.01", "Receita de Venda de Bens e/ou Serviços", "1383")],
+            "Seguradoras e Corretoras",
+            GrupoRubrica.NAO_FINANCEIRA,
+        ),
+        # BB Seguridade: layout de seguradora decide sozinho
+        (
+            [("3.01", "Receitas das Atividades Seguradoras/Resseguradoras", "0")],
+            "Emp. Adm. Part. - Seguradoras e Corretoras",
+            GrupoRubrica.SEGURADORA,
+        ),
+        # sem cadastro: só o layout
+        (
+            [("3.01", "Receita de Venda de Bens e/ou Serviços", "0")],
+            None,
+            GrupoRubrica.NAO_FINANCEIRA,
+        ),
+    ],
+)
+def test_grupo_rubrica_pelo_setor_da_cvm(
+    linhas_dre: list[tuple[str, str, str]], setor: str | None, grupo: GrupoRubrica
+) -> None:
+    base = [x for x in WEG if not (x.demonstrativo == "DRE" and x.conta.startswith("3.01"))]
+    f = mapear([*base, *(_l("DRE", c, d, v) for c, d, v in linhas_dre)])
+    assert grupo_rubrica(f, setor) is grupo
+
+
+def test_arrendamento_pago_sai_do_financiamento_da_mesma_dfc() -> None:
+    f = mapear(
+        [
+            *WEG,
+            _l("DFC_MI", "6.03.01", "Captação de empréstimos", "6248"),
+            _l("DFC_MI", "6.03.07", "Pagamento de arrendamentos", "-300"),
+            _l("DFC_MI", "6.03.08", "Captação via arrendamento", "50"),  # entrada: fora
+            _l("DFC_MI", "6.03.08.01", "Pagamento de arrendamento - lojas", "-20"),  # subnível
+            _l("DFC_MD", "6.03.01", "Pagamento de arrendamentos", "-999"),  # outra DFC
+        ]
+    )
+    assert f.arrendamento_pago == Decimal(300)
+    sem_fco = [x for x in WEG if x.demonstrativo != "DFC_MI"]
+    assert mapear(sem_fco).arrendamento_pago is None
+
+
+def test_documento_que_mistura_consolidado_e_individual_e_recusado() -> None:
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="consolidado e individual"):
+        mapear([*WEG[:-1], replace(WEG[-1], consolidado=False)])
+
+
+def test_receita_seguros_nao_casa_corretagem() -> None:
+    base = [x for x in WEG if not (x.demonstrativo == "DRE" and x.conta.startswith("3.01"))]
+    f = mapear(
+        [
+            *base,
+            _l("DRE", "3.01", "Receita de Venda de Bens e/ou Serviços", "1000"),
+            _l("DRE", "3.01.01", "Receita de corretagem de seguros", "900"),
+            _l("DRE", "3.01.02", "Prêmios de seguros emitidos", "100"),
+        ]
+    )
+    assert f.receita_seguros == Decimal(100)

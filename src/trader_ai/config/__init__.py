@@ -4,8 +4,10 @@ Modelos puros + leitura dos YAMLs. Não depende de nenhum outro módulo do proje
 todos (calculo, agentes, carteira...) podem depender dele.
 """
 
+from trader_ai.config.bancos import BancosIfData
 from trader_ai.config.carregar import (
     ErroConfig,
+    carregar_bancos_ifdata,
     carregar_config,
     carregar_rubricas,
     validar_config,
@@ -15,9 +17,11 @@ from trader_ai.config.carteira import ConfigCarteira
 from trader_ai.config.rubricas import Rubricas
 
 __all__ = [
+    "BancosIfData",
     "ConfigCarteira",
     "ErroConfig",
     "Rubricas",
+    "carregar_bancos_ifdata",
     "carregar_config",
     "carregar_rubricas",
     "validar_config",

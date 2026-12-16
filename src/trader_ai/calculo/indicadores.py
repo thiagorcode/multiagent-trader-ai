@@ -4,11 +4,12 @@ Funções puras sobre Decimal. Regra única para dado ruim: falta dado, divisor 
 sentido (EBITDA, lucro ou capital investido <= 0) -> None. O agente recebe "sem dado", nunca um
 número inventado ou um infinito. Razões em fração (0.15 = 15%).
 
-Séries: listas de Fundamentos anuais em ordem cronológica (a mais recente por último).
+Séries: listas de Fundamentos anuais em ordem cronológica (a mais recente por último). Série que
+mistura consolidado e individual (ou layouts) compara perímetros diferentes -> None.
 """
 
 import statistics
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from decimal import Decimal
 
@@ -68,10 +69,19 @@ def roic(f: Fundamentos) -> Decimal | None:
 
 
 def divida_liquida_ebitda(f: Fundamentos) -> Decimal | None:
-    """Negativo = caixa líquido. EBITDA <= 0 -> None (a razão perde o sentido)."""
+    """Negativo = caixa líquido. EBITDA <= 0 -> None (a razão perde o sentido); esse caso com
+    dívida é o mais alavancado: ver `ebitda_negativo_com_divida`, que o filtro de vetos usa."""
     if f.divida_bruta is None or f.caixa is None:
         return None
     return _div(f.divida_bruta - f.caixa, _positivo(f.ebitda))
+
+
+def ebitda_negativo_com_divida(f: Fundamentos) -> bool:
+    """EBITDA <= 0 e dívida líquida > 0: decisão do usuário (16/12/2026), conta como VETO de
+    endividamento, não como "sem dado"."""
+    if f.ebitda is None or f.divida_bruta is None or f.caixa is None:
+        return False
+    return f.ebitda <= 0 and f.divida_bruta - f.caixa > 0
 
 
 def cobertura_juros(f: Fundamentos) -> Decimal | None:
@@ -107,40 +117,68 @@ def indice_combinado(f: Fundamentos) -> Decimal | None:
 # --- séries -----------------------------------------------------------------------------------
 
 
-def media(valores: Sequence[Decimal | None], anos: int) -> Decimal | None:
-    """Média dos `anos` mais recentes; None se faltar algum (média de 2 de 3 anos engana)."""
-    ultimos = valores[-anos:]
-    if len(ultimos) < anos or any(v is None for v in ultimos):
-        return None
-    return sum((v for v in ultimos if v is not None), Decimal(0)) / anos
+Indicador = Callable[[Fundamentos], Decimal | None]
 
 
-def desvio_padrao(valores: Sequence[Decimal | None], anos: int) -> Decimal | None:
-    """Desvio-padrão populacional dos `anos` mais recentes (estabilidade da margem)."""
-    ultimos = valores[-anos:]
-    if len(ultimos) < anos or any(v is None for v in ultimos):
+def _ultimos(serie: Sequence[Fundamentos], n: int) -> Sequence[Fundamentos] | None:
+    """Os `n` anos mais recentes, ou None se faltar ano ou se a base mudar no meio (consolidado
+    x individual ou outro layout): a série compararia perímetros diferentes."""
+    if n <= 0:
         return None
-    return statistics.pstdev(v for v in ultimos if v is not None)
+    ultimos = serie[-n:]
+    if len(ultimos) < n or len({(f.consolidado, f.tipo) for f in ultimos}) > 1:
+        return None
+    return ultimos
+
+
+def _valores(serie: Sequence[Fundamentos], indicador: Indicador, n: int) -> list[Decimal] | None:
+    ultimos = _ultimos(serie, n)
+    if ultimos is None:
+        return None
+    valores = [indicador(f) for f in ultimos]
+    return None if any(v is None for v in valores) else [v for v in valores if v is not None]
+
+
+def media(serie: Sequence[Fundamentos], indicador: Indicador, anos: int) -> Decimal | None:
+    """Média do indicador nos `anos` mais recentes; None se faltar algum (2 de 3 anos engana)."""
+    valores = _valores(serie, indicador, anos)
+    return None if valores is None else sum(valores, Decimal(0)) / anos
+
+
+def desvio_padrao(serie: Sequence[Fundamentos], indicador: Indicador, anos: int) -> Decimal | None:
+    """Desvio-padrão populacional nos `anos` mais recentes (estabilidade da margem)."""
+    valores = _valores(serie, indicador, anos)
+    return None if valores is None else statistics.pstdev(valores)
 
 
 def cagr_real(
-    inicial: Decimal, final: Decimal, anos: int, ipca_acumulado: Decimal
+    serie: Sequence[Fundamentos], indicador: Indicador, anos: int, ipca_acumulado: Decimal
 ) -> Decimal | None:
-    """Crescimento anual composto acima da inflação. `ipca_acumulado` em fração no período
-    (0.30 = 30%). Base <= 0 (prejuízo no início ou no fim) -> None: CAGR não tem sentido."""
-    if inicial <= 0 or final <= 0 or anos <= 0 or ipca_acumulado <= -1:
+    """Crescimento anual composto acima da inflação em `anos` intervalos (anos + 1 balanços).
+    `ipca_acumulado` em fração no período (0.30 = 30%). Base <= 0 (prejuízo no início ou no
+    fim) -> None: CAGR não tem sentido."""
+    if anos <= 0 or ipca_acumulado <= -1:
         return None
-    fator_real = final / inicial / (1 + ipca_acumulado)
+    valores = _valores(serie, indicador, anos + 1)
+    if valores is None or valores[0] <= 0 or valores[-1] <= 0:
+        return None
+    fator_real = valores[-1] / valores[0] / (1 + ipca_acumulado)
     return fator_real ** (Decimal(1) / anos) - 1
 
 
 def fco_sobre_lucro(serie: Sequence[Fundamentos], anos: int = 3) -> Decimal | None:
-    """Qualidade do lucro: FCO somado / lucro somado nos `anos` recentes (somar suaviza o
-    descasamento de capital de giro de um ano só). Lucro somado <= 0 -> None."""
-    ultimos = serie[-anos:]
-    if len(ultimos) < anos or any(f.fco is None for f in ultimos):
+    """Qualidade do lucro: (FCO - arrendamento pago) somado / lucro somado nos `anos` recentes
+    (somar suaviza o capital de giro de um ano só). O arrendamento sai porque é tratado como
+    dívida: sem isso o FCO do varejo fica inflado pelo aluguel pago no financiamento.
+    shortcut: juros de arrendamento lançados no FCO (6.01) já estão descontados; os pagos no
+    financiamento sob outro nome ("passivo de direito de uso") não entram.
+    Lucro somado <= 0 -> None."""
+    ultimos = _ultimos(serie, anos)
+    if ultimos is None or any(f.fco is None for f in ultimos):
         return None
-    fco = sum((f.fco for f in ultimos if f.fco is not None), Decimal(0))
+    fco = sum(
+        ((f.fco or Decimal(0)) - (f.arrendamento_pago or Decimal(0)) for f in ultimos), Decimal(0)
+    )
     # lucro consolidado: o FCO também é consolidado (inclui a parte dos não controladores)
     return _div(fco, _positivo(sum((f.lucro_total for f in ultimos), Decimal(0))))
 
@@ -159,7 +197,8 @@ def estresse(
       efeito. Melhorar quando houver o perfil da dívida (notas explicativas, fora da CVM aberta).
     - operação: EBITDA x (1 + variacao_ebitda); a depreciação fica igual, então o EBIT muda no
       mesmo valor absoluto. A variação vem de quem conhece o cenário (PIB x sensibilidade do
-      setor): este módulo não inventa elasticidade.
+      setor): ver `variacao_ebitda_por_pib`; a
+      elasticidade vem do config.
     """
     if f.ebitda is None or f.ebit is None or selic_atual <= 0:
         return None, None
@@ -170,3 +209,21 @@ def estresse(
     )
     cenario = replace(f, ebit=ebit, ebitda=ebitda, despesa_financeira=juros)
     return divida_liquida_ebitda(cenario), cobertura_juros(cenario)
+
+
+# Coluna da matriz setor x fator (config_carteira.yaml) que representa o PIB nos cenários.
+COLUNA_MATRIZ_PIB = "atividade"
+
+
+def variacao_ebitda_por_pib(
+    sensibilidade_atividade: int, delta_pib: Decimal, elasticidade: Decimal
+) -> Decimal:
+    """Variação do EBITDA (fração) num cenário de PIB, para alimentar `estresse`.
+
+    = elasticidade x sensibilidade do setor na coluna COLUNA_MATRIZ_PIB x delta_pib (fração; PIB do
+    cenário menos o PIB de referência = mediana do Focus para o ano). Premissa declarada: a
+    matriz pontua o quanto o fator ajuda a ação, não a elasticidade do EBITDA; a elasticidade
+    vem do config (`# REVISAR`). Setor com sensibilidade 0 não sente o PIB aqui (ex.: petróleo,
+    que depende de commodity).
+    """
+    return elasticidade * sensibilidade_atividade * delta_pib

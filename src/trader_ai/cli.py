@@ -13,8 +13,13 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from trader_ai.config import ErroConfig, carregar_config, carregar_rubricas
-from trader_ai.config.carregar import ARQUIVO_CONFIG, ARQUIVO_RUBRICAS
+from trader_ai.config import (
+    ErroConfig,
+    carregar_bancos_ifdata,
+    carregar_config,
+    carregar_rubricas,
+)
+from trader_ai.config.carregar import ARQUIVO_BANCOS, ARQUIVO_CONFIG, ARQUIVO_RUBRICAS
 from trader_ai.interfaces import IndiceB3
 
 if TYPE_CHECKING:  # só para o mypy: em tempo de execução estes imports ficam nos comandos
@@ -28,6 +33,7 @@ def _validar_config(args: argparse.Namespace) -> int:
     try:
         config = carregar_config(args.config)
         rubricas = carregar_rubricas(args.rubricas)
+        bancos = carregar_bancos_ifdata(args.bancos)
     except ErroConfig as e:
         print(f"ERRO {e}", file=sys.stderr)
         return 1
@@ -42,6 +48,7 @@ def _validar_config(args: argparse.Namespace) -> int:
     m = config.matriz_sensibilidade
     print(f"   matriz: {len(m.setores)} setores x {len(m.colunas)} fatores")
     print(f"OK {args.rubricas} (versão {rubricas.versao_rubricas})")
+    print(f"OK {args.bancos} ({len(bancos.bancos)} bancos ligados ao IF.data)")
     return 0
 
 
@@ -110,6 +117,16 @@ def _coletar_balancos(args: argparse.Namespace) -> int:
     return _executar_coleta(args, coletar)
 
 
+def _coletar_cadastro(args: argparse.Namespace) -> int:
+    from trader_ai.coletor.cadastro import coletar_cadastro
+    from trader_ai.coletor.cvm_cadastro import FonteCvmCadastro
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        return [coletar_cadastro(FonteCvmCadastro(http), "cvm", engine, date.today())]
+
+    return _executar_coleta(args, coletar)
+
+
 def _executar_coleta(
     args: argparse.Namespace,
     coletar: Callable[[ClienteHttp, Engine], list[ResultadoColeta]],
@@ -144,14 +161,26 @@ def _executar_coleta(
     return 1 if erros else 0
 
 
+def _coletar_prudencial(args: argparse.Namespace) -> int:
+    from trader_ai.coletor.bcb_ifdata import FonteBcbIfData
+    from trader_ai.coletor.prudencial import coletar_prudencial
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        fonte = FonteBcbIfData(http)
+        return coletar_prudencial(fonte, "bcb_ifdata", engine, args.trimestres, date.today())
+
+    return _executar_coleta(args, coletar)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(prog="trader", description="Carteira recomendada multiagente")
     sub = parser.add_subparsers(dest="comando", required=True)
 
-    p = sub.add_parser("validar-config", help="valida config_carteira.yaml e rubricas_agentes.yaml")
+    p = sub.add_parser("validar-config", help="valida os YAMLs de config/")
     p.add_argument("--config", type=Path, default=ARQUIVO_CONFIG)
     p.add_argument("--rubricas", type=Path, default=ARQUIVO_RUBRICAS)
+    p.add_argument("--bancos", type=Path, default=ARQUIVO_BANCOS)
     p.set_defaults(executar=_validar_config)
 
     p = sub.add_parser("coletar-macro", help="coleta séries do Banco Central (SGS) para o banco")
@@ -183,9 +212,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--timeout", type=float, default=30.0, help="segundos por chamada HTTP")
     p.set_defaults(executar=_coletar_indices)
 
-    p = sub.add_parser("coletar-balancos", help="DFP (5 anos) e ITR (2 anos) da CVM p/ o banco")
+    p = sub.add_parser("coletar-balancos", help="DFP (6 anos) e ITR (2 anos) da CVM p/ o banco")
     p.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada HTTP")
     p.set_defaults(executar=_coletar_balancos)
+
+    p = sub.add_parser("coletar-cadastro", help="cadastro da CVM (setor de cada empresa)")
+    p.add_argument("--timeout", type=float, default=60.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_coletar_cadastro)
+
+    p = sub.add_parser(
+        "coletar-prudencial", help="Basileia e inadimplência dos bancos (IF.data/BCB) p/ o banco"
+    )
+    p.add_argument("--trimestres", type=int, default=8)
+    p.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_coletar_prudencial)
 
     args = parser.parse_args(argv)
     codigo: int = args.executar(args)

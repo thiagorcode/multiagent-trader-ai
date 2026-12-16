@@ -55,8 +55,9 @@ fundamentalista:
         faixas: { ">=20%": 9, "15-20%": 8, "10-15%": 6, "6-10%": 4, "<6%": 2 }
       endividamento:
         peso: 0.25
-        metrica: "Dívida líquida / EBITDA"
-        faixas: { "caixa líquido": 10, "<=1.0": 8, "1.0-2.0": 6, "2.0-3.0": 4, "3.0-3.5": 2, ">3.5": "VETO" }
+        # dívida inclui arrendamento (IFRS 16); EBITDA <= 0 com dívida líquida > 0 = VETO
+        metrica: "Dívida líquida (com arrendamento) / EBITDA"
+        faixas: { "caixa líquido": 10, "<=1.0": 8, "1.0-2.0": 6, "2.0-3.0": 4, "3.0-3.5": 2, ">3.5": "VETO" }  # REVISAR: limites de mercado costumam ser sem arrendamento
         complemento: "% da dívida atrelada ao CDI e prazo médio (dívida curta + CDI piora em Selic alta)"
       margens:
         peso: 0.20
@@ -64,26 +65,34 @@ fundamentalista:
         ancoras: { 8: "acima da mediana e estável", 5: "na mediana", 2: "abaixo e volátil" }
       crescimento:
         peso: 0.15
-        metrica: "CAGR real (acima do IPCA) de receita e lucro, 5 anos"
+        metrica: "CAGR real (acima do IPCA) de receita e lucro, 5 anos (6 DFPs)"
         faixas: { ">10%": 9, "5-10%": 7, "0-5%": 5, "negativo": 2 }
       geracao_caixa:
         peso: 0.15
-        metrica: "Fluxo de caixa operacional / lucro líquido, média 3 anos"
+        metrica: "(Fluxo de caixa operacional - arrendamento pago) / lucro líquido, soma de 3 anos"
         faixas: { ">1.0": 9, "0.8-1.0": 7, "0.5-0.8": 4, "<0.5": 2 }
   bancos:
     subcriterios:
       rentabilidade: { peso: 0.30, metrica: "ROE médio 3 anos", faixas: { ">=20%": 9, "15-20%": 7, "10-15%": 5, "<10%": 2 } }
       capital:       { peso: 0.25, metrica: "Índice de Basileia / capital principal vs mínimo regulatório", ancoras: { 8: "folga confortável", 2: "perto do mínimo" } }
       inadimplencia: { peso: 0.25, metrica: "Inadimplência > 90 dias vs pares e tendência", ancoras: { 8: "abaixo dos pares e caindo", 2: "acima e subindo" } }
+      # REVISAR: faixas pensadas para a eficiência dos releases; a calculada usa as contas da CVM
+      # (pessoal + administrativas / resultado bruto antes da PDD + serviços). Calibrar após a F2.9.
       eficiencia:    { peso: 0.20, metrica: "Índice de eficiência", faixas: { "<40%": 9, "40-50%": 7, "50-60%": 4, ">60%": 2 } }
   seguradoras:
+    # inclui seguradora/holding de seguros que publica no plano geral (setor do cadastro da CVM):
+    # nelas o índice combinado não sai das contas e fica "sem dado"; corretoras seguem indústria
     subcriterios:
       rentabilidade: { peso: 0.50, metrica: "ROE médio 3 anos" }
       subscricao:    { peso: 0.50, metrica: "Índice combinado", faixas: { "<85%": 9, "85-95%": 7, "95-100%": 4, ">100%": 2 } }
   teste_estresse:
     descricao: "Recalcular dívida/EBITDA e cobertura de juros (EBIT / despesa financeira) usando a Selic e o PIB de cada cenário."
     nota_pessimista: "Se a cobertura de juros cair abaixo de 1.5x no pessimista → nota pessimista <= 3 (aciona veto)."
-  dados_minimos: ["DFP 5 anos", "ITR últimos 4 trimestres", "composição da dívida (notas explicativas)"]
+    # PIB -> EBITDA: variação do EBITDA = elasticidade x sensibilidade "atividade" do setor (−2..+2)
+    # x variação do PIB (PIB do cenário − mediana do Focus para o ano). Ex.: 1.5 x 2 (varejo) x −2% = EBITDA −6%. A matriz mede o quanto o fator
+    # ajuda a AÇÃO; usá-la como elasticidade do EBITDA é uma premissa.
+    elasticidade_ebitda_pib: 1.5   # REVISAR
+  dados_minimos: ["DFP 6 anos", "ITR últimos 4 trimestres", "composição da dívida (notas explicativas)"]
 
 # ---------------------------------------------------------------------
 # 2. VALUATION — o preço está bom?
@@ -120,7 +129,7 @@ macro:
   nota_setor_calculada:
     formula: "5 + k * Σ (sensibilidade_setor_fator × choque_fator_no_cenário), limitada a 1..10"
     choque_fator: "variação padronizada entre hoje e o cenário (ex.: Selic -2 p.p. = choque -1)"
-    k: 1.0    # calibrar depois
+    # k e as escalas dos choques: config_carteira.yaml, seção nota_setorial_macro (fonte única)
   ajuste_empresa_ia:
     limite: [-3, 3]
     exemplos_validos:

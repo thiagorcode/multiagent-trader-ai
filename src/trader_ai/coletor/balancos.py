@@ -20,7 +20,8 @@ from trader_ai.banco.series import coletado, gravar_demonstrativos
 from trader_ai.coletor.execucao import ResultadoColeta, executar_coleta
 from trader_ai.interfaces import FonteBalancos
 
-ANOS_DFP = 5
+# 6 balanços = 5 intervalos: o CAGR de 5 anos da rubrica precisa do ano inicial também.
+ANOS_DFP = 6
 
 
 def anos_a_coletar(hoje: date) -> list[tuple[str, int]]:

@@ -11,9 +11,11 @@ from typing import Protocol
 
 from trader_ai.interfaces.dados import (
     Cotacao,
+    EmpresaCadastro,
     ExpectativaAnual,
     IndicadorFocus,
     IndicadorMacro,
+    IndicadorPrudencial,
     IndiceB3,
     LinhaDemonstrativo,
     ParticipacaoIndice,
@@ -68,6 +70,18 @@ class FontePrecos(Protocol):
 class FonteProventos(Protocol):
     def proventos(self, ticker: str, inicio: date, fim: date) -> Sequence[Provento]:
         """Proventos e eventos societários do ativo com data-com no período."""
+        ...
+
+
+class FonteCadastro(Protocol):
+    def empresas(self) -> Sequence[EmpresaCadastro]:
+        """Companhias abertas não canceladas, uma por CNPJ."""
+        ...
+
+
+class FontePrudencial(Protocol):
+    def indicadores(self, fim_trimestre: date) -> Sequence[IndicadorPrudencial]:
+        """Métricas prudenciais de todos os conglomerados no trimestre. Vazio = não publicado."""
         ...
 
 

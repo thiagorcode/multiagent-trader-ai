@@ -106,6 +106,18 @@ def _chave_digitada_errado(d: Dados) -> None:
     d["carteira"]["peso_max_por_setr"] = d["carteira"].pop("peso_max_por_setor")
 
 
+def _coluna_sem_escala(d: Dados) -> None:
+    del d["nota_setorial_macro"]["fatores"]["risco_fiscal"]
+
+
+def _fator_a_mais(d: Dados) -> None:
+    d["nota_setorial_macro"]["fatores"]["fed_funds"] = {"variacao": "absoluta", "escala": 1}
+
+
+def _k_zero(d: Dados) -> None:
+    d["nota_setorial_macro"]["k"] = 0
+
+
 def _criterio_faltando(d: Dados) -> None:
     del d["pesos"]["small_cap"]["comportamental"]
 
@@ -121,6 +133,9 @@ CASOS_CONFIG: list[tuple[str, Callable[[Dados], None], str]] = [
     ("sensibilidade fora de -2..2", _sensibilidade_fora_da_faixa, "less than or equal to 2"),
     ("chave digitada errado", _chave_digitada_errado, "peso_max_por_setr"),
     ("critério faltando", _criterio_faltando, "comportamental"),
+    ("coluna da matriz sem escala", _coluna_sem_escala, "faltam ['risco_fiscal']"),
+    ("fator sem coluna na matriz", _fator_a_mais, "sobram ['fed_funds']"),
+    ("k do macro zero", _k_zero, "greater than 0"),
 ]
 
 
