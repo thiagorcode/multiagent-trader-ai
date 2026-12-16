@@ -103,7 +103,7 @@ def test_crescimento_com_um_indicador_so() -> None:
     serie[0] = replace(serie[0], lucro=D(-10))  # prejuízo na base: CAGR do lucro sem sentido
     cresc = _sub(_nota(EntradaFundamentalista(serie, ipca_acumulado=D("0.30"))), "crescimento")
     assert cresc.situacao is Situacao.CALCULADA and cresc.nota == D(7)
-    assert cresc.motivo == "sem dado: cagr_real_lucro"
+    assert cresc.motivo == "sem valor (dado ausente ou base <= 0): cagr_real_lucro"
 
 
 def test_divida_acima_do_limite_e_veto() -> None:
@@ -119,6 +119,13 @@ def test_ebitda_negativo_com_divida_e_veto() -> None:
     n = _nota(EntradaFundamentalista(serie))
     assert _sub(n, "endividamento").situacao is Situacao.VETO
     assert "ebitda_negativo_com_divida" in [v.regra for v in _vetos(n, serie).vetos]
+
+
+def test_caixa_liquido_com_ebitda_negativo_fica_sem_dado() -> None:
+    serie = _serie(ebitda=D(-10), caixa=D(700))
+    n = _nota(EntradaFundamentalista(serie))
+    assert _sub(n, "endividamento").situacao is Situacao.SEM_DADO
+    assert _vetos(n, serie).vetos == ()
 
 
 def test_banco_ancoras_e_alerta_prudencial() -> None:

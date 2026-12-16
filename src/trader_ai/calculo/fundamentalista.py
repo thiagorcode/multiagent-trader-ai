@@ -2,7 +2,9 @@
 
 Por subcritério (auditável): valores do indicador, faixa que casou, nota e peso. Situações:
 - calculada: o indicador caiu numa faixa;
-- sem_dado: indicador None (nunca vira 5 neutro);
+- sem_dado: indicador None, por falta de dado ou base sem sentido (lucro somado <= 0, EBITDA <= 0);
+  nunca vira 5 neutro. Caixa líquido com EBITDA <= 0 também cai aqui (a razão não existe), não
+  em "caixa líquido": sem EBITDA não há como medir a dívida contra a geração;
 - veto: caiu numa faixa "VETO" (o filtro de vetos tira o ativo; ver `calculo.vetos`);
 - a_interpretar: subcritério só com âncoras (ex.: capital "folga confortável"): fica para a IA,
   que recebe os valores; não entra na nota calculada;
@@ -160,7 +162,8 @@ def _subcriterio(
     if vetos:
         return replace(n, situacao=Situacao.VETO, motivo=f"faixa VETO: {', '.join(vetos)}")
     faltam = [k for k, v in valores.items() if v is None]
-    n = replace(n, motivo=f"sem dado: {', '.join(faltam)}" if faltam else None)
+    if faltam:
+        n = replace(n, motivo=f"sem valor (dado ausente ou base <= 0): {', '.join(faltam)}")
     notas = [Decimal(f.nota) for f in casadas.values() if f.nota is not None]
     if not notas:
         return n
