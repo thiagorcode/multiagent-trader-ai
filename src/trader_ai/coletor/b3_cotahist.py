@@ -4,6 +4,8 @@ Arquivos: https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A{ano}.ZIP (
 e COTAHIST_D{ddmmaaaa}.ZIP (um dia, ~500 KB), um .TXT dentro, mesmo layout. Período curto (job
 diário) usa os diários; o diário de dia sem pregão (fim de semana, feriado, ainda não publicado)
 responde 404 e vira "sem dado". Visto em dez/2026: os diários de dez/2025 ainda estão no ar.
+Trecho que chega a 31/12 (fechamento do ano, inclusive na virada) vai sempre pelo anual: um
+diário em 404 ali faria o ano ser dado como completo sem o pregão.
 Formato de largura fixa (layout publicado pela B3; conferido em dez/2026):
 - registro 00 = cabeçalho, 01 = cotação, 99 = trailer com o total de registros (pos. 32-42):
   só os 01 (2025 em diante e diários) ou 01 + cabeçalho e trailer (anuais até 2024);
@@ -29,6 +31,10 @@ URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A{ano}.ZIP"
 URL_DIA = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D{dia:%d%m%Y}.ZIP"
 # Trechos de até 15 dias vão pelos diários (o job diário pede ~8: último pregão - 7 dias).
 DIAS_MAX_DIARIO = 15
+# Janela sem nenhum diário e com tantos dias úteis em 404 (fora o último, que pode ainda não ter
+# saído) não é feriado: é URL mudada ou fonte fora. Dias úteis seguidos sem pregão: até 2
+# (Carnaval; 24 e 25/12).
+MAX_DIAS_UTEIS_SEM_ARQUIVO = 3
 CODBDI_ACOES = frozenset({"02", "07", "08"})
 # ESPECI de ações: ON, PN (PNA, PNB...) e UNT (units). Necessário além do CODBDI: até 2022 os BDRs
 # (ESPECI DRN, DRE, DR1...) vinham com CODBDI 02, como as ações; o IBOV11 (ESPECI IBO) também.
@@ -46,7 +52,7 @@ class FonteB3Cotahist:
         cotacoes: list[Cotacao] = []
         for ano in range(inicio.year, fim.year + 1):
             ini, fi = max(inicio, date(ano, 1, 1)), min(fim, date(ano, 12, 31))
-            if (fi - ini).days < DIAS_MAX_DIARIO:
+            if (fi - ini).days < DIAS_MAX_DIARIO and fi < date(ano, 12, 31):
                 cotacoes.extend(self._dias(ini, fi))
                 continue
             conteudo = self._http.get_bytes(URL.format(ano=ano))
@@ -55,13 +61,24 @@ class FonteB3Cotahist:
 
     def _dias(self, inicio: date, fim: date) -> list[Cotacao]:
         cotacoes: list[Cotacao] = []
+        achados = sem_arquivo = 0
         dia = inicio
         while dia <= fim:
             if dia.weekday() < 5:  # sábado e domingo nunca têm pregão: nem pergunta
                 conteudo = self._http.get_bytes_ou_nada(URL_DIA.format(dia=dia))
-                if conteudo is not None:
-                    cotacoes.extend(_ler_zip(f"{dia:%d/%m/%Y}", conteudo))
+                if conteudo is None:
+                    sem_arquivo += dia < fim
+                else:
+                    achados += 1
+                    do_dia = _ler_zip(f"{dia:%d/%m/%Y}", conteudo)
+                    if any(c.data != dia for c in do_dia):
+                        raise ErroFonte(f"COTAHIST_D {dia:%d/%m/%Y}: cotação de outro dia")
+                    cotacoes.extend(do_dia)
             dia += timedelta(days=1)
+        if not achados and sem_arquivo >= MAX_DIAS_UTEIS_SEM_ARQUIVO:
+            raise ErroFonte(
+                f"COTAHIST_D: nenhum arquivo de {inicio} a {fim} ({sem_arquivo} dias úteis em 404)"
+            )
         return cotacoes
 
 

@@ -190,24 +190,63 @@ def test_zip_com_dados_corrompidos_e_erro_da_fonte() -> None:
 
 
 def test_periodo_curto_usa_os_diarios_e_404_e_dia_sem_pregao() -> None:
-    """Job diário: 29/12/2025 (seg) a 05/01/2026 (seg), atravessando a virada do ano."""
+    """Job diário de 07/12 (seg) a 16/12/2026 (qua, hoje): 404 = sem pregão ou ainda não saiu."""
     fonte, pedidos = _fonte(
         {
-            "COTAHIST_D29122025.ZIP": _zip(_arquivo(_linha("A3", dia="20251229"))),
+            "COTAHIST_D07122026.ZIP": _zip(_arquivo(_linha("A3", dia="20261207"))),
+            "COTAHIST_D15122026.ZIP": _zip(_arquivo(_linha("A3", dia="20261215"))),
+        }
+    )
+    r = fonte.cotacoes(date(2026, 12, 7), date(2026, 12, 16))
+    assert [c.data for c in r] == [date(2026, 12, 7), date(2026, 12, 15)]
+    # só dias úteis (sem 12 e 13/12); os outros deram 404 = sem dado
+    assert [p.rsplit("_D", 1)[1][:4] for p in pedidos] == [
+        "0712", "0812", "0912", "1012", "1112", "1412", "1512", "1612"
+    ]  # fmt: skip
+
+
+def test_virada_do_ano_fecha_o_ano_anterior_pelo_anual() -> None:
+    """Regressão (code review): um diário em 404 no fim do ano não pode virar "ano completo"."""
+    fonte, pedidos = _fonte(
+        {
+            "COTAHIST_A2025.ZIP": _zip(
+                _arquivo(_linha("A3", dia="20251229"), _linha("A3", dia="20251230"))
+            ),
             "COTAHIST_D02012026.ZIP": _zip(_arquivo(_linha("A3", dia="20260102"))),
         }
     )
     r = fonte.cotacoes(date(2025, 12, 29), date(2026, 1, 5))
-    assert [c.data for c in r] == [date(2025, 12, 29), date(2026, 1, 2)]
-    # dias úteis só (sem 03 e 04/01, fim de semana); 30, 31/12, 01 e 05/01 deram 404 = sem dado
-    assert [p.rsplit("_D", 1)[1][:8] for p in pedidos] == [
-        "29122025",
-        "30122025",
-        "31122025",
-        "01012026",
-        "02012026",
-        "05012026",
-    ]
+    assert [c.data for c in r] == [date(2025, 12, 29), date(2025, 12, 30), date(2026, 1, 2)]
+    assert [p.rsplit("/", 1)[1] for p in pedidos] == [
+        "COTAHIST_A2025.ZIP", "COTAHIST_D01012026.ZIP", "COTAHIST_D02012026.ZIP",
+        "COTAHIST_D05012026.ZIP",
+    ]  # fmt: skip
+
+
+def test_rodada_em_31_12_usa_o_anual_mesmo_com_o_diario_de_30_12_em_404() -> None:
+    fonte, pedidos = _fonte({"COTAHIST_A2025.ZIP": _zip(_arquivo(_linha("A3", dia="20251230")))})
+    r = fonte.cotacoes(date(2025, 12, 23), date(2025, 12, 31))
+    assert [c.data for c in r] == [date(2025, 12, 30)]
+    assert [p.rsplit("/", 1)[1] for p in pedidos] == ["COTAHIST_A2025.ZIP"]
+
+
+def test_janela_toda_em_404_e_erro() -> None:
+    """8 dias (6 úteis) sem nenhum arquivo: URL mudou ou fonte fora, não é feriado."""
+    fonte, _ = _fonte({})
+    with pytest.raises(ErroFonte, match="nenhum arquivo"):
+        fonte.cotacoes(date(2026, 12, 8), date(2026, 12, 15))
+
+
+def test_feriado_seguido_do_dia_ainda_nao_publicado_nao_e_erro() -> None:
+    """Natal (24 e 25/12/2026, qui e sex) + hoje (28/12, ainda sem arquivo): 2 dias úteis em 404."""
+    fonte, _ = _fonte({})
+    assert fonte.cotacoes(date(2026, 12, 24), date(2026, 12, 28)) == []
+
+
+def test_diario_com_cotacao_de_outro_dia_e_erro() -> None:
+    fonte, _ = _fonte({"COTAHIST_D02012026.ZIP": _zip(_arquivo(_linha("A3", dia="20260105")))})
+    with pytest.raises(ErroFonte, match="outro dia"):
+        fonte.cotacoes(date(2026, 1, 2), date(2026, 1, 2))
 
 
 def test_diario_com_zip_invalido_e_erro() -> None:
