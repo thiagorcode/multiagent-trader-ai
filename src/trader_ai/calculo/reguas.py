@@ -23,7 +23,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
-from trader_ai.config.rubricas import Faixas
+from trader_ai.calculo.contas import GrupoRubrica
+from trader_ai.config.rubricas import Faixas, Rubricas
 
 _NUM = r"(-?\d+(?:\.\d+)?)"
 _COMPARADOR = re.compile(rf"^(>=|<=|>|<)\s*{_NUM}\s*(%?)$")
@@ -134,3 +135,23 @@ def _fechar_borda(baixo: _Bruta, cima: _Bruta) -> None:
 def faixa_do_valor(faixas: Sequence[Faixa], valor: Decimal) -> Faixa:
     """A faixa que contém o valor (as faixas de `interpretar_faixas` cobrem a reta toda)."""
     return next(f for f in faixas if f.contem(valor))
+
+
+def validar_reguas(rubricas: Rubricas) -> int:
+    """Interpreta todas as faixas da rubrica (`validar-config`). Devolve quantas réguas há."""
+    grupos = {
+        **{f"fundamentalista.{g}": getattr(rubricas.fundamentalista, g) for g in GrupoRubrica},
+        "valuation": rubricas.valuation,
+        "comportamental": rubricas.comportamental,
+    }
+    total = 0
+    for nome_grupo, grupo in grupos.items():
+        for nome, sub in grupo.subcriterios.items():
+            for campo, faixas in (("faixas", sub.faixas), ("faixas_margem", sub.faixas_margem)):
+                if faixas:
+                    try:
+                        interpretar_faixas(faixas)
+                    except ValueError as e:
+                        raise ValueError(f"{nome_grupo}.{nome}.{campo}: {e}") from e
+                    total += 1
+    return total

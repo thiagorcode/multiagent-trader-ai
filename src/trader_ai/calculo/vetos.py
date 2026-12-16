@@ -1,0 +1,110 @@
+"""Vetos determinísticos (config `vetos` e `universo.liquidez`): tiram o ativo antes da IA.
+
+Cada veto sai com regra e motivo. Dado faltando para decidir vira ALERTA, nunca "passou":
+- dívida: dívida líquida/EBITDA > `divida_liquida_ebitda_max` (só não financeiras), EBITDA <= 0
+  com dívida líquida > 0 (decisão do usuário) e qualquer faixa "VETO" da régua (a rubrica repete
+  o limite: se as duas divergirem, o veto sai de qualquer uma, nunca some);
+- prejuízo: mais de `max_anos_com_prejuizo` anos com lucro (controladores) < 0 nos últimos `anos`;
+- liquidez: ADTV abaixo do mínimo (small cap ou large/mid);
+- eventos (recuperação judicial, ressalva da auditoria...): sem fonte ainda. Quem tiver o dado
+  passa `eventos`; None = não verificado, com alerta.
+
+Ficam para o criador (depois da IA): `nota_fundamentalista_min` e `nota_cenario_pessimista_min`.
+"""
+
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+
+from trader_ai.calculo.contas import Fundamentos, GrupoRubrica
+from trader_ai.calculo.fundamentalista import NotaCalculada, Situacao
+from trader_ai.calculo.indicadores import divida_liquida_ebitda, ebitda_negativo_com_divida
+from trader_ai.config.carteira import Liquidez, Vetos
+
+
+@dataclass(frozen=True, slots=True)
+class Veto:
+    regra: str
+    motivo: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResultadoVetos:
+    vetos: tuple[Veto, ...]
+    alertas: tuple[str, ...]
+
+
+def adtv(volumes: Sequence[Decimal | None], janela: int) -> Decimal | None:
+    """Volume financeiro médio diário dos últimos `janela` pregões; None se faltar algum."""
+    ultimos = volumes[-janela:]
+    if janela <= 0 or len(ultimos) < janela or any(v is None for v in ultimos):
+        return None
+    return sum((v for v in ultimos if v is not None), Decimal(0)) / janela
+
+
+def vetos_deterministicos(
+    regras: Vetos,
+    liquidez: Liquidez,
+    *,
+    nota: NotaCalculada,
+    serie: Sequence[Fundamentos],
+    adtv_brl: Decimal | None,
+    small_cap: bool | None,
+    eventos: Collection[str] | None,
+) -> ResultadoVetos:
+    """`serie`: DFPs anuais em ordem cronológica, anos consecutivos (a mesma da nota)."""
+    vetos: list[Veto] = []
+    alertas: list[str] = []
+
+    if nota.grupo is GrupoRubrica.NAO_FINANCEIRA and serie:
+        dl = divida_liquida_ebitda(serie[-1])
+        limite = Decimal(str(regras.divida_liquida_ebitda_max))
+        if dl is not None and dl > limite:
+            vetos.append(
+                Veto("divida_liquida_ebitda_max", f"dívida líquida/EBITDA {dl:.2f} > {limite}")
+            )
+        if ebitda_negativo_com_divida(serie[-1]):
+            vetos.append(Veto("ebitda_negativo_com_divida", "EBITDA <= 0 com dívida líquida > 0"))
+    vetos += [
+        Veto(f"regua.{s.nome}", s.motivo or "faixa VETO")
+        for s in nota.subcriterios
+        if s.situacao is Situacao.VETO
+    ]
+
+    prejuizo = regras.prejuizo_em_anos_recentes
+    janela = serie[-prejuizo.anos :]
+    perdas = sum(1 for f in janela if f.lucro < 0)
+    if perdas > prejuizo.max_anos_com_prejuizo:
+        vetos.append(
+            Veto(
+                "prejuizo_em_anos_recentes",
+                f"{perdas} anos com prejuízo nos últimos {len(janela)} "
+                f"(máximo {prejuizo.max_anos_com_prejuizo})",
+            )
+        )
+    elif len(janela) < prejuizo.anos:
+        alertas.append(f"prejuízo: só {len(janela)} de {prejuizo.anos} anos para verificar")
+
+    if adtv_brl is None or small_cap is None:
+        alertas.append("liquidez não verificada: sem ADTV ou sem saber se é small cap")
+    else:
+        minimo = (
+            liquidez.adtv_minimo_brl.small_cap if small_cap else liquidez.adtv_minimo_brl.large_mid
+        )
+        if adtv_brl < Decimal(str(minimo)):
+            tipo = "small cap" if small_cap else "large/mid"
+            vetos.append(
+                Veto("liquidez", f"ADTV R$ {adtv_brl:,.0f} < mínimo {tipo} R$ {minimo:,.0f}")
+            )
+
+    if eventos is None:
+        alertas.append(
+            f"eventos não verificados (sem fonte): {', '.join(regras.eventos_desqualificantes)}"
+        )
+    else:
+        desconhecidos = set(eventos) - set(regras.eventos_desqualificantes)
+        if desconhecidos:
+            raise ValueError(f"eventos fora do config: {sorted(desconhecidos)}")
+        vetos += [Veto(f"evento.{e}", e) for e in eventos]
+
+    return ResultadoVetos(tuple(vetos), tuple(alertas))

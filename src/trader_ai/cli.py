@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from trader_ai.calculo.reguas import validar_reguas
 from trader_ai.config import (
     ErroConfig,
     carregar_bancos_ifdata,
@@ -34,7 +35,8 @@ def _validar_config(args: argparse.Namespace) -> int:
         config = carregar_config(args.config)
         rubricas = carregar_rubricas(args.rubricas)
         bancos = carregar_bancos_ifdata(args.bancos)
-    except ErroConfig as e:
+        reguas = validar_reguas(rubricas)
+    except (ErroConfig, ValueError) as e:
         print(f"ERRO {e}", file=sys.stderr)
         return 1
 
@@ -47,7 +49,7 @@ def _validar_config(args: argparse.Namespace) -> int:
     print(f"   pesos small cap: {_fmt_pesos(config.pesos.small_cap.model_dump())}")
     m = config.matriz_sensibilidade
     print(f"   matriz: {len(m.setores)} setores x {len(m.colunas)} fatores")
-    print(f"OK {args.rubricas} (versão {rubricas.versao_rubricas})")
+    print(f"OK {args.rubricas} (versão {rubricas.versao_rubricas}, {reguas} réguas com faixas)")
     print(f"OK {args.bancos} ({len(bancos.bancos)} bancos ligados ao IF.data)")
     return 0
 

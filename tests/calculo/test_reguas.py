@@ -1,11 +1,12 @@
 """Parser das faixas: bordas, formas aceitas, erros e todas as réguas do YAML real."""
 
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from trader_ai.calculo.reguas import Faixa, faixa_do_valor, interpretar_faixas
-from trader_ai.config.carregar import carregar_config, carregar_rubricas
+from trader_ai.calculo.reguas import Faixa, faixa_do_valor, interpretar_faixas, validar_reguas
+from trader_ai.config.carregar import ARQUIVO_RUBRICAS, carregar_config, carregar_rubricas
 from trader_ai.config.rubricas import Faixas
 
 D = Decimal
@@ -87,32 +88,15 @@ def test_regua_ambigua_falha_alto(faixas: Faixas, erro: str) -> None:
         interpretar_faixas(faixas)
 
 
-def _todas_as_reguas() -> dict[str, Faixas]:
-    r = carregar_rubricas()
-    grupos = {
-        **{
-            f"fundamentalista.{g}": getattr(r.fundamentalista, g)
-            for g in ("empresas_nao_financeiras", "bancos", "seguradoras")
-        },
-        "valuation": r.valuation,
-        "comportamental": r.comportamental,
-    }
-    reguas: dict[str, Faixas] = {}
-    for g, grupo in grupos.items():
-        for nome, sub in grupo.subcriterios.items():
-            for campo in ("faixas", "faixas_margem"):
-                faixas = getattr(sub, campo)
-                if faixas:
-                    reguas[f"{g}.{nome}.{campo}"] = faixas
-    return reguas
-
-
 def test_todas_as_reguas_do_yaml_sao_validas() -> None:
-    reguas = _todas_as_reguas()
-    assert len(reguas) >= 9  # 7 do fundamentalista + 2 do valuation
-    for nome, faixas in reguas.items():
-        regua = interpretar_faixas(faixas)
-        assert regua[0].minimo is None and regua[-1].maximo is None, nome
+    assert validar_reguas(carregar_rubricas()) == 9  # 7 do fundamentalista + 2 do valuation
+
+
+def test_regua_com_buraco_no_yaml_falha_com_o_nome(tmp_path: Path) -> None:
+    texto = ARQUIVO_RUBRICAS.read_text().replace('"15-20%": 8', '"15-19%": 8')
+    (tmp_path / "r.yaml").write_text(texto)
+    with pytest.raises(ValueError, match=r"financeiras\.rentabilidade\.faixas: buraco"):
+        validar_reguas(carregar_rubricas(tmp_path / "r.yaml"))
 
 
 def test_veto_da_regua_bate_com_o_config() -> None:
