@@ -8,8 +8,12 @@ Comportamentos observados na API real (dez/2026):
 - relatório 5 (Informações de Capital) tem Basileia e capital principal (frações: 0.165);
 - relatório 16 (carteira por instrumentos financeiros) só existe a partir de 2025-03
   (Res. CMN 4.966): "Inadimplência" = "carteira ativa inadimplida arrastada" (atraso > 90 dias,
-  saldo todo da operação) e "Total Geral". Antes disso, o relatório 8 (níveis AA-H) só vinha
-  para conglomerados financeiros (TipoInstituicao 2): outra definição e outra entidade, não usado;
+  saldo todo da operação) e "Total Geral". O mesmo relatório traz 148833 "Ativos problemáticos"
+  (estágio 3 da 4.966: inclui reestruturados sem atraso), mais amplo; não é o NPL90 da rubrica.
+  shortcut: "Total Geral" inclui o exterior (Itaú 2026-09: 387 de 1.211 bi) e não está provado
+  que a inadimplida inclui; conferir a razão com o NPL90 do release antes de pontuar.
+  Antes de 2025-03, o relatório 8 (níveis AA-H) só vinha para conglomerados financeiros
+  (TipoInstituicao 2): outra definição e outra entidade, não usado;
 - os códigos de conta mudam quando o leiaute muda (no relatório 1 mudaram em 2025): casamos pelo
   código e conferimos o nome; conta esperada ausente num relatório não vazio é erro;
 - Saldo null acontece (instituição sem a informação): a linha é pulada, nunca vira 0;
