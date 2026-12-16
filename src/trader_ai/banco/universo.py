@@ -1,4 +1,8 @@
-"""Leituras para montar o universo de ativos (gravação em series.gravar_ativos)."""
+"""Leituras para montar o universo de ativos (gravação em series.gravar_ativos).
+
+`universo_atual` é a única leitura de `ativos` para quem consome o universo (filtros, agentes,
+dashboard): devolve só as linhas da montagem mais recente.
+"""
 
 from collections import defaultdict
 from collections.abc import Collection
@@ -8,12 +12,13 @@ from decimal import Decimal
 from sqlalchemy import Connection, func, select
 
 from trader_ai.banco.modelos import (
+    Ativo,
     CodigoNegociacaoCvm,
     ComposicaoIndice,
     EmpresaCvm,
     PrecoDiario,
 )
-from trader_ai.interfaces import CodigoNegociacao, EmpresaCadastro
+from trader_ai.interfaces import AtivoUniverso, CodigoNegociacao, EmpresaCadastro
 
 
 def composicao_recente(
@@ -82,3 +87,32 @@ def volumes_ultimos_pregoes(
         for ticker, volume in conexao.execute(consulta):
             volumes[ticker].append(volume)
     return datas, dict(volumes)
+
+
+def tickers_gravados(conexao: Connection) -> set[str]:
+    return set(conexao.execute(select(Ativo.ticker)).scalars())
+
+
+def universo_atual(conexao: Connection) -> list[AtivoUniverso]:
+    """Universo da montagem mais recente (aprovados e excluídos; filtre por `aprovado`)."""
+    a = Ativo
+    consulta = (
+        select(
+            a.ticker,
+            a.data_referencia,
+            a.cnpj,
+            a.nome,
+            a.setor_cvm,
+            a.setor,
+            a.motivo_sem_setor,
+            a.is_small_cap,
+            a.liquidez_media,
+            a.listado_desde,
+            a.motivo_exclusao,
+            a.alerta,
+            a.fonte,
+        )
+        .where(a.data_referencia == select(func.max(a.data_referencia)).scalar_subquery())
+        .order_by(a.ticker)
+    )
+    return [AtivoUniverso(**r._mapping) for r in conexao.execute(consulta)]

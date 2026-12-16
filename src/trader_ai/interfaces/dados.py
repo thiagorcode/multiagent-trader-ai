@@ -114,6 +114,7 @@ class AtivoUniverso:
     liquidez_media: Decimal | None  # ADTV, R$
     listado_desde: date | None
     motivo_exclusao: str | None  # None = aprovado nos filtros
+    alerta: str | None  # dado suspeito que não exclui (ex.: troca de código na janela)
     fonte: str
 
     @property

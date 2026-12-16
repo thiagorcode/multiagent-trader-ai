@@ -42,6 +42,7 @@ EMPRESAS = {
     CSN: EmpresaCadastro(CSN, "4030", "CSN", "Metalurgia e Siderurgia", "c"),
 }
 BASE = date(2026, 12, 14)
+INICIO_JANELA = date(2026, 9, 15)
 MI = Decimal(1_000_000)
 
 
@@ -59,6 +60,7 @@ def _um(
         codigos=CODIGOS,
         empresas=EMPRESAS,
         pregoes_janela=pregoes,
+        inicio_janela=INICIO_JANELA,
         data_base=BASE,
         data_referencia=date(2026, 12, 16),
         universo=UNIVERSO,
@@ -125,6 +127,7 @@ def test_29_de_fevereiro_e_janela_vazia() -> None:
         codigos=CODIGOS,
         empresas=EMPRESAS,
         pregoes_janela=1,
+        inicio_janela=base_bissexta,
         data_base=base_bissexta,
         data_referencia=base_bissexta,
         universo=UNIVERSO,
@@ -161,3 +164,23 @@ def test_data_da_composicao() -> None:
         data_da_composicao({"IBOV": d, "IDIV": d}, ["IBOV", "SMLL"])
     with pytest.raises(ValueError, match="datas distantes"):
         data_da_composicao({"IBOV": d, "SMLL": date(2026, 12, 7)}, ["IBOV", "SMLL"])
+
+
+def test_troca_de_codigo_na_janela_alerta_sem_excluir() -> None:
+    # PETR4 no FCA desde 1977, mas o código só aparece em precos_diarios dentro da janela
+    a = _um(listado=date(2026, 11, 3), listagem="fca")
+    assert a.aprovado and a.alerta == "troca de código na janela: ADTV subestimado"
+    reprovado = _um(listado=date(2026, 11, 3), listagem="fca", volumes=[MI] * 4)
+    assert reprovado.motivo_exclusao == (
+        "liquidez: ADTV R$ 1,000,000 < R$ 20,000,000 (troca de código na janela: ADTV subestimado)"
+    )
+    assert _um(listado=date(2026, 9, 15), listagem="fca").alerta is None  # 1º pregão = início
+    assert _um(listado=date(2026, 11, 3)).alerta is None  # modo precos: listagem = 1º pregão
+    assert _um("NOVA3", listado=date(2026, 11, 3), listagem="fca").alerta is None  # sem FCA
+
+
+def test_ticker_fora_dos_indices_e_excluido_com_a_data_nova() -> None:
+    a = _um(indices=frozenset())
+    assert not a.aprovado and not a.is_small_cap
+    assert a.motivo_exclusao == "fora de IBOV/SMLL em 2026-12-16"
+    assert (a.data_referencia, a.setor) == (date(2026, 12, 16), "Petroleo_Gas")

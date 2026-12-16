@@ -286,6 +286,7 @@ def gravar_ativos(conexao: Connection, ativos: Sequence[AtivoUniverso]) -> Resul
         "listado_desde",
         "aprovado",
         "motivo_exclusao",
+        "alerta",
     ]
     linhas = [
         {"ticker": a.ticker, "fonte": a.fonte, **{v: getattr(a, v) for v in valores}}

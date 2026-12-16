@@ -177,7 +177,8 @@ def _montar_universo(args: argparse.Namespace) -> int:
                 data_ref = data_da_composicao(datas, u.base)
             except ValueError as e:
                 raise ErroFonte(str(e)) from e
-            tickers = sorted(composicao)
+            # quem saiu dos índices é regravado como excluído (montar_universo: indices vazio)
+            tickers = sorted(composicao.keys() | leitura.tickers_gravados(c))
             codigos = leitura.codigos(c, tickers)
             empresas = leitura.empresas(c)
             primeira = leitura.primeira_negociacao(c, tickers)
@@ -186,10 +187,14 @@ def _montar_universo(args: argparse.Namespace) -> int:
             raise ErroFonte("sem preços no banco: rode coletar-precos")
         janela.extend(pregoes)
         return montar_universo(
-            [DadosTicker(t, composicao[t], primeira.get(t), volumes.get(t, [])) for t in tickers],
+            [
+                DadosTicker(t, composicao.get(t, frozenset()), primeira.get(t), volumes.get(t, []))
+                for t in tickers
+            ],
             codigos=codigos,
             empresas=empresas,
             pregoes_janela=len(pregoes),
+            inicio_janela=pregoes[-1],
             data_base=pregoes[0],
             data_referencia=data_ref,
             universo=u,
@@ -233,19 +238,28 @@ def _montar_universo(args: argparse.Namespace) -> int:
 def _imprimir_universo(ativos: list[AtivoUniverso], r: ResultadoColeta) -> None:
     from collections import Counter
 
-    aprovados = [a for a in ativos if a.aprovado]
-    print(f"universo: {len(ativos)} ativos (carteira de {ativos[0].data_referencia})", end="")
-    print(f" · small caps: {sum(a.is_small_cap for a in ativos)}")
-    print(f"aprovados: {len(aprovados)} · excluídos: {len(ativos) - len(aprovados)}")
+    fora = [a for a in ativos if (a.motivo_exclusao or "").startswith("fora de ")]
+    membros = [a for a in ativos if a not in fora]
+    aprovados = [a for a in membros if a.aprovado]
+    print(f"universo: {len(membros)} ativos (carteira de {ativos[0].data_referencia})", end="")
+    print(f" · small caps: {sum(a.is_small_cap for a in membros)}")
+    print(f"aprovados: {len(aprovados)} · excluídos: {len(membros) - len(aprovados)}")
     motivos = Counter(
         m.split(":")[0].split(" nos ")[0]
-        for a in ativos
+        for a in membros
         for m in (a.motivo_exclusao or "").split("; ")
         if m
     )
     for motivo, n in motivos.most_common():
         print(f"   {motivo}: {n}")
-    sem_setor = [a for a in ativos if a.setor is None]
+    if fora:
+        print(
+            f"saíram dos índices (regravados como excluídos): {', '.join(a.ticker for a in fora)}"
+        )
+    for a in ativos:
+        if a.alerta:
+            print(f"ALERTA {a.ticker}: {a.alerta}")
+    sem_setor = [a for a in membros if a.setor is None]
     print(f"sem setor da matriz: {len(sem_setor)}")
     for a in sem_setor:
         print(f"   {a.ticker:<7} {a.motivo_sem_setor}")

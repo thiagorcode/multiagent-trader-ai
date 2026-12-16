@@ -7,7 +7,12 @@ Cada classe é um ativo separado (PETR3 e PETR4 entram os dois, com o mesmo CNPJ
   SMLL é small cap e usa o mínimo de liquidez de small cap.
 - ADTV = soma do volume financeiro do ticker nos últimos `janela_dias` pregões do mercado,
   dividida pelo número de pregões. Dia sem negócio conta como zero: média só dos dias com
-  negócio inflaria a liquidez de quem negocia pouco.
+  negócio inflaria a liquidez de quem negocia pouco. O volume é só do mercado à vista em lote
+  padrão (COTAHIST: TPMERC 010; o fracionário, código com "F", fica fora): estimativa
+  conservadora, um pouco abaixo do volume total negociado.
+- troca de código: se o ticker começou a negociar dentro da janela e a listagem (FCA/override)
+  é anterior, os pregões com o código antigo contam como zero e o ADTV sai subestimado. Não
+  exclui por isso: vira `alerta` e, se a liquidez reprovar, o motivo leva a observação.
 - listagem: início + `historico_minimo_listagem_anos` <= data_base. Início (listagem="fca"):
   override de CNPJ no config > Data_Inicio_Listagem do FCA > 1º pregão em precos_diarios. Com
   override de CNPJ o FCA não é consultado (o código dele no FCA é lixo): sem data no override,
@@ -16,6 +21,8 @@ Cada classe é um ativo separado (PETR3 e PETR4 entram os dois, com o mesmo CNPJ
 - composição: todos os índices da base precisam ter carteira, com datas próximas (ver
   `data_da_composicao`).
 - setor sem mapeamento não exclui: o ativo fica com setor None e o motivo.
+- ticker com `indices` vazio (saiu de IBOV/SMLL, mas está na tabela `ativos`) é regravado como
+  excluído "fora de IBOV/SMLL em <data>", com a data de referência nova.
 """
 
 from collections.abc import Mapping, Sequence
@@ -63,6 +70,7 @@ def montar_universo(
     codigos: Mapping[str, CodigoNegociacao],
     empresas: Mapping[str, EmpresaCadastro],
     pregoes_janela: int,
+    inicio_janela: date,  # pregão mais antigo da janela de liquidez
     data_base: date,
     data_referencia: date,
     universo: Universo,
@@ -91,6 +99,14 @@ def montar_universo(
         else:
             desde = (codigo.inicio_listagem if codigo else None) or t.primeiro_pregao
         small = IndiceB3.SMLL.value in t.indices
+        troca = (
+            "troca de código na janela: ADTV subestimado"
+            if t.primeiro_pregao
+            and desde
+            and t.primeiro_pregao > inicio_janela
+            and desde < t.primeiro_pregao
+            else None
+        )
 
         motivos = []
         adtv = None
@@ -100,7 +116,8 @@ def montar_universo(
             limites = universo.liquidez.adtv_minimo_brl
             limite = Decimal(str(limites.small_cap if small else limites.large_mid))
             if adtv < limite:
-                motivos.append(f"liquidez: ADTV R$ {adtv:,.0f} < R$ {limite:,.0f}")
+                obs = f" ({troca})" if troca else ""
+                motivos.append(f"liquidez: ADTV R$ {adtv:,.0f} < R$ {limite:,.0f}{obs}")
         else:
             motivos.append(f"sem preço nos últimos {pregoes_janela} pregões")
         if desde is None:
@@ -108,6 +125,8 @@ def montar_universo(
         elif desde > minimo:
             anos = universo.historico_minimo_listagem_anos
             motivos.append(f"listagem: desde {desde} (< {anos} anos)")
+        if not t.indices:  # fora do universo: os outros motivos não interessam mais
+            motivos = [f"fora de {'/'.join(universo.base)} em {data_referencia}"]
 
         ativos.append(
             AtivoUniverso(
@@ -122,6 +141,7 @@ def montar_universo(
                 liquidez_media=adtv,
                 listado_desde=desde,
                 motivo_exclusao="; ".join(motivos) or None,
+                alerta=troca,
                 fonte=fonte,
             )
         )

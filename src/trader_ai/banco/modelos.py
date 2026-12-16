@@ -75,9 +75,11 @@ class Ativo(Base):
     """Universo de ativos (IBOV + SMLL) com setor da matriz, small cap, liquidez e o resultado
     dos filtros. Recalculado por `trader montar-universo`; upsert por ticker.
 
-    shortcut: ticker que sai dos índices fica com a última linha (sem DELETE); quem consome
-    filtra por `data_referencia` = a mais recente. Trocar por tabela com histórico se precisar
-    reconstruir o universo de uma data passada.
+    Ticker que sai dos índices não é apagado (sem DELETE): cada montagem o regrava como
+    excluído "fora de IBOV/SMLL em <data>". Todo consumidor lê por `banco.universo.universo_atual`
+    (linhas da `data_referencia` mais recente), nunca a tabela crua.
+    shortcut: só a foto mais recente; trocar por tabela com histórico se precisar reconstruir o
+    universo de uma data passada.
     """
 
     __tablename__ = "ativos"
@@ -95,6 +97,7 @@ class Ativo(Base):
     listado_desde: Mapped[date | None] = mapped_column(Date)
     aprovado: Mapped[bool]
     motivo_exclusao: Mapped[str | None] = mapped_column(Text)
+    alerta: Mapped[str | None] = mapped_column(Text)
     fonte: Mapped[str] = mapped_column(String(60))
     coletado_em: Mapped[datetime] = _agora()
 

@@ -166,3 +166,36 @@ def test_janela_curta_gera_alerta(
     saida = capsys.readouterr().out
     assert "janela de liquidez: 2 pregões (2026-12-11 a 2026-12-14)" in saida
     assert "ALERTA: a janela pede 63 pregões e o banco só tem 2" in saida
+
+
+def test_ticker_que_sai_do_indice_e_regravado_como_excluido(
+    banco: BancoTeste, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from trader_ai.banco.universo import universo_atual
+
+    admin = banco.engine("admin")
+    _preparar(admin)
+    monkeypatch.setenv("DATABASE_URL", banco.url_app)
+    assert main(["montar-universo"]) == 0
+    # rebalanceamento: NOVA3 sai do IBOV e do SMLL; PETR4 fica (o SMLL precisa ter alguém)
+    with admin.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO composicao_indices VALUES "
+                "('IBOV', '2026-12-16', 'PETR4', 8, 1, 'f', now()),"
+                "('SMLL', '2026-12-16', 'PETR4', 1, 1, 'f', now())"
+            )
+        )
+    capsys.readouterr()
+    assert main(["montar-universo"]) == 0
+    saida = capsys.readouterr().out
+    assert "universo: 1 ativos (carteira de 2026-12-16)" in saida
+    assert "saíram dos índices (regravados como excluídos): NOVA3" in saida
+
+    with banco.engine("leitura").connect() as c:
+        atual = {a.ticker: a for a in universo_atual(c)}
+    assert set(atual) == {"NOVA3", "PETR4"}
+    assert atual["NOVA3"].motivo_exclusao == "fora de IBOV/SMLL em 2026-12-16"
+    assert not atual["NOVA3"].is_small_cap and not atual["NOVA3"].aprovado
+    assert atual["PETR4"].aprovado and atual["PETR4"].is_small_cap
+    assert {a.data_referencia for a in atual.values()} == {date(2026, 12, 16)}
