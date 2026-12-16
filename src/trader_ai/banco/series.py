@@ -9,6 +9,7 @@ from sqlalchemy import Boolean, Connection, Table, func, literal_column, or_, se
 from sqlalchemy.dialects.postgresql import insert
 
 from trader_ai.banco.modelos import (
+    BenchmarkDiario,
     Coleta,
     ComposicaoIndice,
     Demonstrativo,
@@ -25,6 +26,7 @@ from trader_ai.interfaces import (
     IndicadorPrudencial,
     LinhaDemonstrativo,
     ParticipacaoIndice,
+    PontoBenchmark,
     PontoMacro,
 )
 
@@ -46,6 +48,11 @@ def ultima_data(
     conexao: Connection, modelo: type[SerieMacro | ExpectativaFocus], indicador: str
 ) -> date | None:
     consulta = select(func.max(modelo.data)).where(modelo.indicador == indicador)
+    return conexao.execute(consulta).scalar_one()
+
+
+def ultima_data_benchmark(conexao: Connection, indice: str) -> date | None:
+    consulta = select(func.max(BenchmarkDiario.data)).where(BenchmarkDiario.indice == indice)
     return conexao.execute(consulta).scalar_one()
 
 
@@ -75,6 +82,13 @@ def gravar_pontos(conexao: Connection, pontos: Sequence[PontoMacro]) -> Resultad
         for p in pontos
     ]
     return _upsert(conexao, SerieMacro.__table__, linhas, valores=["valor"])
+
+
+def gravar_benchmarks(conexao: Connection, pontos: Sequence[PontoBenchmark]) -> ResultadoUpsert:
+    linhas = [
+        {"indice": p.indice, "data": p.data, "valor": p.valor, "fonte": p.fonte} for p in pontos
+    ]
+    return _upsert(conexao, BenchmarkDiario.__table__, linhas, valores=["valor"])
 
 
 def gravar_expectativas(

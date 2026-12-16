@@ -62,6 +62,17 @@ class IndiceB3(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class PontoBenchmark:
+    """Valor diário de um benchmark. Unidade depende do benchmark: IBOV, SMLL e IDIV em pontos
+    (fechamento do índice); CDI em % ao dia (taxa do dia, como o SGS 12 publica)."""
+
+    indice: str  # "IBOV", "SMLL", "IDIV" ou "CDI"
+    data: date
+    valor: Decimal
+    fonte: str
+
+
+@dataclass(frozen=True, slots=True)
 class ParticipacaoIndice:
     """Peso de uma ação na carteira teórica do índice no dia `data`."""
 
