@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from tests.banco.apoio import BancoTeste
 from trader_ai.coletor.codigos import coletar_codigos
-from trader_ai.coletor.cvm_fca import ler_fca
+from trader_ai.coletor.cvm_fca import FonteCvmFca, ler_fca
 from trader_ai.interfaces import CodigoNegociacao, ErroFonte
 
 CABECALHO = (
@@ -88,6 +88,30 @@ def test_vale_o_ultimo_documento_e_conflito_de_cnpj_e_ignorado() -> None:
 def test_arquivo_invalido_e_erro_da_fonte(conteudo: bytes) -> None:
     with pytest.raises(ErroFonte):
         ler_fca(2026, conteudo)
+
+
+class HttpFalso:
+    def __init__(self, por_ano: dict[int, bytes]) -> None:
+        self.por_ano = por_ano
+
+    def get_bytes(self, url: str) -> bytes:
+        return self.por_ano[int(url[-8:-4])]
+
+
+def test_ano_atual_vazio_e_aceito_e_o_atual_prevalece() -> None:
+    anterior = CABECALHO + _l(PETRO, "Ações Preferenciais", "PETR4", listagem="1977-07-20")
+    anterior += _l("11.111.111/0001-11", "Ações Ordinárias", "VELH3")
+    http = HttpFalso({2025: _zip(anterior, 2025), 2026: _zip(CABECALHO)})
+    fonte = FonteCvmFca(http, date(2026, 1, 10))  # type: ignore[arg-type]
+    assert {c.ticker for c in fonte.codigos()} == {"PETR4", "VELH3"}
+
+    http.por_ano[2026] = _zip(CABECALHO + _l(PETRO, "Ações Preferenciais", "PETR4", listagem=""))
+    (petr4,) = [c for c in fonte.codigos() if c.ticker == "PETR4"]
+    assert (petr4.inicio_listagem, petr4.fonte) == (None, "cvm:fca_2026")
+
+    http.por_ano[2025] = _zip(CABECALHO, 2025)  # o anterior vazio continua erro
+    with pytest.raises(ErroFonte, match="vazio"):
+        fonte.codigos()
 
 
 class FonteFalsa:

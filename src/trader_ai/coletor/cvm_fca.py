@@ -8,8 +8,10 @@ CNPJ_Companhia, Codigo_Negociacao e Data_Inicio_Listagem. Observado em dez/2026:
   os que faltam (CSNA3, CMIN3, BPAC11, MBRF3) vão por config/cadastro_ativos.yaml.
 - Data_Fim_Negociacao não é confiável (CEAB3 com fim em 2019 e negociando): ignorada.
 - um documento (Data_Referencia, Versao) por CNPJ e ano; se vier mais de um, vale o último.
-Lê o ano atual e o anterior (o atual prevalece): em janeiro o arquivo do ano quase não tem
-linhas, porque o FCA anual é entregue até maio.
+Lê o ano anterior e o atual (o atual prevalece): o FCA anual é entregue até maio, então no
+começo do ano o arquivo atual pode vir vazio (aceito, desde que o anterior tenha linhas).
+shortcut: se o arquivo do ano atual ainda não existir (HTTP 404 nos primeiros dias de janeiro),
+a coleta falha; tratar o 404 do ano atual se isso acontecer.
 """
 
 import csv
@@ -46,11 +48,12 @@ class FonteCvmFca:
         por_ticker: dict[str, CodigoNegociacao] = {}
         for ano in (self._ano - 1, self._ano):  # o ano atual sobrescreve o anterior
             conteudo = self._http.get_bytes(URL.format(ano=ano))
-            por_ticker.update({c.ticker: c for c in ler_fca(ano, conteudo)})
+            atual = ano == self._ano
+            por_ticker.update({c.ticker: c for c in ler_fca(ano, conteudo, aceitar_vazio=atual)})
         return list(por_ticker.values())
 
 
-def ler_fca(ano: int, conteudo: bytes) -> list[CodigoNegociacao]:
+def ler_fca(ano: int, conteudo: bytes, aceitar_vazio: bool = False) -> list[CodigoNegociacao]:
     nome = f"fca_cia_aberta_valor_mobiliario_{ano}.csv"
     try:
         with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
@@ -60,6 +63,8 @@ def ler_fca(ano: int, conteudo: bytes) -> list[CodigoNegociacao]:
         linhas = list(csv.DictReader(io.StringIO(texto, newline=""), delimiter=";"))
         if linhas and (faltando := COLUNAS - set(linhas[0])):
             raise ErroFonte(f"FCA {ano}: colunas ausentes {sorted(faltando)}")
+        if not linhas and aceitar_vazio:
+            return []
         return _codigos(ano, linhas)
     except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, csv.Error) as e:
         raise ErroFonte(f"FCA {ano}: arquivo inválido ({e})") from e
