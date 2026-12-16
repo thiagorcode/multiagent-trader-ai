@@ -13,6 +13,14 @@ Uso pessoal. O sistema apoia a decisão e **nunca executa ordens**.
   Cada tarefa tem "Pronto quando" (critérios de aceite) e "Depende de".
 - Ao concluir uma tarefa, conferir todos os itens de "Pronto quando" antes de considerá-la feita.
 
+## Fluxo de cada tarefa (agentes em `.claude/agents/`)
+
+1. Explicar o problema e a decisão; implementar com testes e experimento de falha.
+2. **`code-reviewer`** revisa todo o código escrito antes de dizer que a tarefa está pronta ou de
+   commitar. Achados 🔴 são corrigidos e revisados de novo; os achados vão para o usuário.
+3. **`notion-tarefas`** atualiza a tarefa no Notion, recebendo o que foi feito e a evidência
+   (comandos rodados, resultados, commit). Ele é o único que edita tarefas no Notion.
+
 ## Modo de trabalho
 
 O autor está estudando arquitetura de software (experiência prévia com Node.js/TypeScript,
@@ -125,6 +133,10 @@ uv run --env-file .env pytest   # testes incluindo banco (cada teste cria e apag
 uv run pre-commit run --all-files  # tudo que o commit roda
 uv run trader validar-config    # valida os YAMLs de config/ (exit 1 se inválidos)
 uv run --env-file .env trader coletar-macro      # séries do BCB (SGS) -> banco, incremental
+uv run --env-file .env trader coletar-focus      # expectativas do Focus (mediana) -> banco
+uv run --env-file .env trader coletar-precos     # cotações B3 (COTAHIST anual), 5 anos, por ano
+uv run --env-file .env trader coletar-indices    # carteira do dia de IBOV, SMLL e IDIV
+uv run --env-file .env trader coletar-balancos   # DFP (5 anos) e ITR (2 anos) da CVM, ~10 min na 1ª vez
 docker compose up -d --wait     # Postgres 18 de dev (exige .env; copie de .env.example)
 docker compose down             # para o banco (dados ficam no volume; -v apaga)
 uv run --env-file .env alembic upgrade head      # aplica migrações (usa DATABASE_URL_ADMIN)

@@ -11,8 +11,12 @@ from typing import Protocol
 
 from trader_ai.interfaces.dados import (
     Cotacao,
+    ExpectativaAnual,
+    IndicadorFocus,
     IndicadorMacro,
+    IndiceB3,
     LinhaDemonstrativo,
+    ParticipacaoIndice,
     PontoMacro,
     Provento,
 )
@@ -37,6 +41,21 @@ class FonteMacro(Protocol):
 
     def serie(self, indicador: IndicadorMacro, inicio: date, fim: date) -> Sequence[PontoMacro]:
         """Pontos do indicador entre `inicio` e `fim` (inclusive), em ordem de data."""
+        ...
+
+
+class FonteExpectativas(Protocol):
+    def expectativas_anuais(
+        self, indicador: IndicadorFocus, inicio: date, fim: date
+    ) -> Sequence[ExpectativaAnual]:
+        """Medianas das pesquisas feitas entre `inicio` e `fim` (inclusive), todos os anos de
+        referência, em ordem de data."""
+        ...
+
+
+class FonteIndices(Protocol):
+    def composicao(self, indice: IndiceB3) -> Sequence[ParticipacaoIndice]:
+        """Carteira teórica vigente do índice (a fonte só publica a do dia)."""
         ...
 
 

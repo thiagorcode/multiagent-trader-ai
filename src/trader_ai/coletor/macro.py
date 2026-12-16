@@ -2,34 +2,21 @@
 
 - Incremental com sobreposição: busca a partir de (última data gravada - SOBREPOSICAO), para
   capturar revisões da fonte. O upsert só reescreve o que mudou e conta as revisões.
-- Falha parcial: cada indicador tem sua transação. Se um falha, os outros seguem; o erro
-  fica registrado na tabela `coletas`.
+- Falha parcial: cada indicador tem sua transação (ver `executar_coleta`).
 """
 
-import logging
-import time
 from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
+from functools import partial  # fixa os argumentos agora; a coleta chama depois
 
-from sqlalchemy import Connection, Engine
+from sqlalchemy import Engine
 
-from trader_ai.banco.series import ResultadoUpsert, gravar_pontos, registrar_coleta, ultima_data
-from trader_ai.interfaces import ErroFonte, FonteMacro, IndicadorMacro
-
-log = logging.getLogger(__name__)
+from trader_ai.banco.modelos import SerieMacro
+from trader_ai.banco.series import gravar_pontos, ultima_data
+from trader_ai.coletor.execucao import ResultadoColeta, executar_coleta
+from trader_ai.interfaces import FonteMacro, IndicadorMacro
 
 SOBREPOSICAO = timedelta(days=90)
-
-
-@dataclass(frozen=True)
-class ResultadoIndicador:
-    indicador: IndicadorMacro
-    inicio: date
-    fim: date
-    duracao_ms: int
-    resultado: ResultadoUpsert | None = None
-    erro: str | None = None
 
 
 def coletar_macro(
@@ -39,51 +26,21 @@ def coletar_macro(
     indicadores: Iterable[IndicadorMacro],
     desde: date,
     hoje: date,
-) -> list[ResultadoIndicador]:
-    return [_coletar_um(fonte, nome_fonte, engine, ind, desde, hoje) for ind in indicadores]
-
-
-def _coletar_um(
-    fonte: FonteMacro,
-    nome_fonte: str,
-    engine: Engine,
-    indicador: IndicadorMacro,
-    desde: date,
-    hoje: date,
-) -> ResultadoIndicador:
-    iniciado_em = datetime.now(UTC)
-    t0 = time.monotonic()  # relógio monotônico: não volta no tempo se o relógio do SO mudar
-    with engine.connect() as c:
-        ultima = ultima_data(c, indicador)
-    inicio = max(desde, ultima - SOBREPOSICAO) if ultima else desde
-
-    def ms() -> int:
-        return round((time.monotonic() - t0) * 1000)
-
-    def registrar(
-        c: Connection, resultado: ResultadoUpsert | None = None, erro: str | None = None
-    ) -> None:
-        registrar_coleta(
-            c,
-            fonte=nome_fonte,
-            alvo=indicador.value,
-            inicio=inicio,
-            fim=hoje,
-            iniciado_em=iniciado_em,
-            duracao_ms=ms(),
-            resultado=resultado,
-            erro=erro,
+) -> list[ResultadoColeta]:
+    resultados = []
+    for indicador in indicadores:
+        with engine.connect() as c:
+            ultima = ultima_data(c, SerieMacro, indicador.value)
+        inicio = max(desde, ultima - SOBREPOSICAO) if ultima else desde
+        resultados.append(
+            executar_coleta(
+                engine,
+                fonte=nome_fonte,
+                alvo=indicador.value,
+                inicio=inicio,
+                fim=hoje,
+                buscar=partial(fonte.serie, indicador, inicio, hoje),
+                gravar=gravar_pontos,
+            )
         )
-
-    try:
-        pontos = fonte.serie(indicador, inicio, hoje)
-        # engine.begin(): uma transação; commit no fim do bloco, rollback se algo lançar.
-        with engine.begin() as c:
-            resultado = gravar_pontos(c, pontos)
-            registrar(c, resultado=resultado)
-    except ErroFonte as e:
-        log.error("%s %s: %s", nome_fonte, indicador.value, e)
-        with engine.begin() as c:
-            registrar(c, erro=str(e))
-        return ResultadoIndicador(indicador, inicio, hoje, ms(), erro=str(e))
-    return ResultadoIndicador(indicador, inicio, hoje, ms(), resultado=resultado)
+    return resultados

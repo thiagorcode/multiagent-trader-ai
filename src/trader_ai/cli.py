@@ -3,14 +3,25 @@
 É a "raiz de composição": o único lugar que conhece todos os módulos e os liga.
 """
 
+from __future__ import annotations  # anotações viram texto: tipos só do TYPE_CHECKING valem
+
 import argparse
 import logging
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from trader_ai.config import ErroConfig, carregar_config, carregar_rubricas
 from trader_ai.config.carregar import ARQUIVO_CONFIG, ARQUIVO_RUBRICAS
+from trader_ai.interfaces import IndiceB3
+
+if TYPE_CHECKING:  # só para o mypy: em tempo de execução estes imports ficam nos comandos
+    from sqlalchemy import Engine
+
+    from trader_ai.coletor.execucao import ResultadoColeta
+    from trader_ai.coletor.http import ClienteHttp
 
 
 def _validar_config(args: argparse.Namespace) -> int:
@@ -40,11 +51,72 @@ def _fmt_pesos(pesos: dict[str, float]) -> str:
 
 def _coletar_macro(args: argparse.Namespace) -> int:
     # Imports aqui dentro: `validar-config` não precisa de banco nem de HTTP para rodar.
-    from trader_ai.banco.conexao import ErroConexao, criar_engine
     from trader_ai.coletor.bcb_sgs import FonteBcbSgs
-    from trader_ai.coletor.http import ClienteHttp
     from trader_ai.coletor.macro import coletar_macro
     from trader_ai.interfaces import IndicadorMacro
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        fonte = FonteBcbSgs(http)
+        indicadores = [IndicadorMacro(i) for i in args.indicador or sorted(fonte.suporta())]
+        return coletar_macro(fonte, "bcb_sgs", engine, indicadores, args.desde, date.today())
+
+    return _executar_coleta(args, coletar)
+
+
+def _coletar_focus(args: argparse.Namespace) -> int:
+    from trader_ai.coletor.bcb_focus import INDICADORES, FonteBcbFocus
+    from trader_ai.coletor.focus import coletar_focus
+    from trader_ai.interfaces import IndicadorFocus
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        indicadores = [IndicadorFocus(i) for i in args.indicador or INDICADORES]
+        fonte = FonteBcbFocus(http)
+        return coletar_focus(fonte, "bcb_focus", engine, indicadores, args.desde, date.today())
+
+    return _executar_coleta(args, coletar)
+
+
+def _coletar_precos(args: argparse.Namespace) -> int:
+    from trader_ai.coletor.b3_cotahist import FonteB3Cotahist
+    from trader_ai.coletor.precos import coletar_precos
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        hoje = date.today()
+        desde = args.desde or date(hoje.year - 5, 1, 1)
+        return coletar_precos(FonteB3Cotahist(http), "b3_cotahist", engine, desde, hoje)
+
+    return _executar_coleta(args, coletar)
+
+
+def _coletar_indices(args: argparse.Namespace) -> int:
+    from trader_ai.coletor.b3_indices import FonteB3Indices
+    from trader_ai.coletor.indices import coletar_indices
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        indices = [IndiceB3(i) for i in args.indice or IndiceB3]
+        fonte = FonteB3Indices(http)
+        return coletar_indices(fonte, "b3_indices", engine, indices, date.today())
+
+    return _executar_coleta(args, coletar)
+
+
+def _coletar_balancos(args: argparse.Namespace) -> int:
+    from trader_ai.coletor.balancos import coletar_balancos
+    from trader_ai.coletor.cvm_balancos import FonteCvmBalancos
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        return coletar_balancos(FonteCvmBalancos(http), "cvm", engine, date.today())
+
+    return _executar_coleta(args, coletar)
+
+
+def _executar_coleta(
+    args: argparse.Namespace,
+    coletar: Callable[[ClienteHttp, Engine], list[ResultadoColeta]],
+) -> int:
+    """Abre banco e HTTP, roda a coleta, fecha tudo e imprime o resumo. Exit 1 se algo falhou."""
+    from trader_ai.banco.conexao import ErroConexao, criar_engine
+    from trader_ai.coletor.http import ClienteHttp
 
     try:
         engine = criar_engine()
@@ -52,22 +124,13 @@ def _coletar_macro(args: argparse.Namespace) -> int:
         print(f"ERRO {e}", file=sys.stderr)
         return 1
     http = ClienteHttp(timeout_s=args.timeout)
-    fonte = FonteBcbSgs(http)
-    indicadores = [IndicadorMacro(i) for i in args.indicador] if args.indicador else None
     try:
-        resultados = coletar_macro(
-            fonte,
-            "bcb_sgs",
-            engine,
-            indicadores or sorted(fonte.suporta()),
-            desde=args.desde,
-            hoje=date.today(),
-        )
+        resultados = coletar(http, engine)
     finally:
         http.fechar()
         engine.dispose()
 
-    print(f"{'indicador':<20} {'período':<23} {'receb.':>7} {'novas':>6} {'alter.':>6} {'ms':>6}")
+    print(f"{'alvo':<20} {'período':<23} {'receb.':>7} {'novas':>6} {'alter.':>6} {'ms':>6}")
     for r in resultados:
         periodo = f"{r.inicio} a {r.fim}"
         if r.resultado:
@@ -75,7 +138,7 @@ def _coletar_macro(args: argparse.Namespace) -> int:
             linha = f"{x.recebidas:>7} {x.novas:>6} {x.alteradas:>6} {r.duracao_ms:>6}"
         else:
             linha = f"ERRO {r.erro}"
-        print(f"{r.indicador.value:<20} {periodo:<23} {linha}")
+        print(f"{r.alvo:<20} {periodo:<23} {linha}")
     erros = sum(1 for r in resultados if r.erro)
     print(f"\n{len(resultados) - erros} ok, {erros} com erro (detalhes na tabela coletas)")
     return 1 if erros else 0
@@ -96,6 +159,33 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--indicador", action="append", help="repita para vários; padrão: todos")
     p.add_argument("--timeout", type=float, default=30.0, help="segundos por chamada HTTP")
     p.set_defaults(executar=_coletar_macro)
+
+    p = sub.add_parser("coletar-focus", help="coleta expectativas do Boletim Focus para o banco")
+    p.add_argument("--desde", type=date.fromisoformat, default=date(2010, 1, 1))
+    p.add_argument("--indicador", action="append", help="repita para vários; padrão: todos")
+    p.add_argument("--timeout", type=float, default=30.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_coletar_focus)
+
+    p = sub.add_parser(
+        "coletar-precos", help="cotações diárias da B3 (arquivo COTAHIST) p/ o banco"
+    )
+    p.add_argument("--desde", type=date.fromisoformat, help="padrão: 1º de janeiro de 5 anos atrás")
+    p.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_coletar_precos)
+
+    p = sub.add_parser("coletar-indices", help="carteira do dia de IBOV, SMLL e IDIV p/ o banco")
+    p.add_argument(
+        "--indice",
+        action="append",
+        choices=[i.value for i in IndiceB3],
+        help="repita para vários; padrão: todos",
+    )
+    p.add_argument("--timeout", type=float, default=30.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_coletar_indices)
+
+    p = sub.add_parser("coletar-balancos", help="DFP (5 anos) e ITR (2 anos) da CVM p/ o banco")
+    p.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_coletar_balancos)
 
     args = parser.parse_args(argv)
     codigo: int = args.executar(args)

@@ -41,7 +41,7 @@ class FonteFalsa:
 def _coletar(fonte: FonteFalsa, engine: Engine) -> dict[IndicadorMacro, tuple[int, int, int]]:
     resultados = coletar_macro(fonte, "falsa", engine, [SELIC, IPCA], date(2026, 1, 1), HOJE)
     return {
-        r.indicador: (r.resultado.recebidas, r.resultado.novas, r.resultado.alteradas)
+        IndicadorMacro(r.alvo): (r.resultado.recebidas, r.resultado.novas, r.resultado.alteradas)
         for r in resultados
         if r.resultado
     }
@@ -97,7 +97,7 @@ def test_falha_parcial_nao_derruba_os_outros(banco: BancoTeste) -> None:
     fonte = _fonte()
     fonte.fora_do_ar.add(SELIC)
     resultados = coletar_macro(fonte, "falsa", app, [SELIC, IPCA], date(2026, 1, 1), HOJE)
-    por_ind = {r.indicador: r for r in resultados}
+    por_ind = {IndicadorMacro(r.alvo): r for r in resultados}
     erro_selic, resultado_ipca = por_ind[SELIC].erro, por_ind[IPCA].resultado
     assert erro_selic is not None and "503" in erro_selic
     assert resultado_ipca is not None and resultado_ipca.novas == 2

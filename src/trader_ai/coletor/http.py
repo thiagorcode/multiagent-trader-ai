@@ -60,18 +60,38 @@ class ClienteHttp:
         )
 
     def get_json(
-        self, url: str, params: Mapping[str, str], aceitar: frozenset[int] = frozenset({200})
+        self,
+        url: str,
+        params: Mapping[str, str] | None = None,
+        aceitar: frozenset[int] = frozenset({200}),
     ) -> Resposta:
-        """GET com novas tentativas. Devolve a resposta se o status estiver em `aceitar`."""
+        """GET com novas tentativas. Devolve a resposta se o status estiver em `aceitar`.
+
+        Sem `params`, a query que já estiver na URL vai intacta (com `params={}` o httpx a apaga).
+        """
+        r = self._get(url, params, aceitar, {})
+        return Resposta(r.status_code, _json(r))
+
+    def get_bytes(self, url: str) -> bytes:
+        """GET de arquivo (ex.: ZIP) com as mesmas novas tentativas. Conteúdo inteiro em memória."""
+        return self._get(url, None, frozenset({200}), {"Accept": "*/*"}).content
+
+    def _get(
+        self,
+        url: str,
+        params: Mapping[str, str] | None,
+        aceitar: frozenset[int],
+        headers: Mapping[str, str],
+    ) -> httpx.Response:
         p = self._politica
         for tentativa in range(1, p.tentativas + 1):
             try:
-                r = self._cliente.get(url, params=params)
+                r = self._cliente.get(url, params=params or None, headers=headers)
             except httpx.TransportError as e:  # timeout, conexão recusada, DNS...
                 motivo = f"{type(e).__name__}: {e}"
             else:
                 if r.status_code in aceitar:
-                    return Resposta(r.status_code, _json(r))
+                    return r
                 if r.status_code not in STATUS_TRANSITORIOS:
                     raise ErroFonte(f"HTTP {r.status_code} em {r.url}: {r.text[:200]}")
                 motivo = f"HTTP {r.status_code}"

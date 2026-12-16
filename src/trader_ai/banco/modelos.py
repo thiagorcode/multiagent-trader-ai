@@ -92,6 +92,56 @@ class SerieMacro(Base):
     coletado_em: Mapped[datetime] = _agora()
 
 
+class ExpectativaFocus(Base):
+    """Mediana do Boletim Focus: o que o mercado esperava, na pesquisa do dia `data`, para o
+    indicador no `ano_referencia`."""
+
+    __tablename__ = "expectativas_focus"
+    indicador: Mapped[str] = mapped_column(String(40), primary_key=True)
+    data: Mapped[date] = mapped_column(Date, primary_key=True)
+    ano_referencia: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    mediana: Mapped[Decimal]
+    respondentes: Mapped[int | None]
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
+class ComposicaoIndice(Base):
+    """Carteira teórica de um índice da B3 (IBOV, SMLL, IDIV) num dia: quem está e com que peso."""
+
+    __tablename__ = "composicao_indices"
+    indice: Mapped[str] = mapped_column(String(10), primary_key=True)
+    data: Mapped[date] = mapped_column(Date, primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
+    participacao: Mapped[Decimal]  # % do índice
+    quantidade_teorica: Mapped[int] = mapped_column(BigInteger)
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
+class Demonstrativo(Base):
+    """Linha bruta dos demonstrativos da CVM (DFP/ITR): uma conta de um documento.
+
+    Bruto de propósito: o mapa de contas (receita, EBIT...) fica no `calculo` e pode mudar sem
+    baixar tudo de novo. `inicio` = início do período (no balanço, igual a data_referencia);
+    no ITR separa o trimestre do acumulado do ano.
+    """
+
+    __tablename__ = "demonstrativos"
+    cnpj: Mapped[str] = mapped_column(String(18), primary_key=True)
+    data_referencia: Mapped[date] = mapped_column(Date, primary_key=True)
+    inicio: Mapped[date] = mapped_column(Date, primary_key=True)
+    demonstrativo: Mapped[str] = mapped_column(String(8), primary_key=True)
+    conta: Mapped[str] = mapped_column(String(30), primary_key=True)
+    cd_cvm: Mapped[str] = mapped_column(String(10), index=True)
+    consolidado: Mapped[bool]
+    descricao: Mapped[str] = mapped_column(Text)
+    valor: Mapped[Decimal]
+    versao: Mapped[int] = mapped_column(SmallInteger)
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
 class PrecoDiario(Base):
     __tablename__ = "precos_diarios"
     ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
@@ -323,6 +373,15 @@ class Coleta(Base):
 
 
 TABELAS_COLETA = frozenset(
-    {"ativos", "series_macro", "precos_diarios", "benchmarks_diarios", "cota_diaria"}
+    {
+        "ativos",
+        "series_macro",
+        "expectativas_focus",
+        "composicao_indices",
+        "demonstrativos",
+        "precos_diarios",
+        "benchmarks_diarios",
+        "cota_diaria",
+    }
 )
 TABELAS_HISTORICO = frozenset(Base.metadata.tables) - TABELAS_COLETA

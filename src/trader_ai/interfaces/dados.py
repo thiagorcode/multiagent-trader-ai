@@ -33,6 +33,46 @@ class PontoMacro:
     fonte: str  # ex.: "bcb_sgs:432" — rastreabilidade de onde veio o número
 
 
+class IndicadorFocus(StrEnum):
+    """Indicadores do Boletim Focus (expectativas do mercado), no vocabulário do domínio."""
+
+    IPCA = "ipca"  # variação % no ano
+    SELIC = "selic"  # % a.a. no fim do ano
+    CAMBIO = "cambio"  # R$ por US$ no fim do ano
+    PIB = "pib"  # crescimento % no ano
+    RESULTADO_PRIMARIO = "resultado_primario"  # % do PIB
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectativaAnual:
+    """Mediana do que o mercado esperava, na pesquisa do dia `data`, para `ano_referencia`."""
+
+    indicador: IndicadorFocus
+    data: date
+    ano_referencia: int
+    mediana: Decimal
+    respondentes: int | None
+    fonte: str
+
+
+class IndiceB3(StrEnum):
+    IBOV = "IBOV"
+    SMLL = "SMLL"
+    IDIV = "IDIV"
+
+
+@dataclass(frozen=True, slots=True)
+class ParticipacaoIndice:
+    """Peso de uma ação na carteira teórica do índice no dia `data`."""
+
+    indice: IndiceB3
+    data: date
+    ticker: str
+    participacao: Decimal  # % do índice (0.562 = 0,562%)
+    quantidade_teorica: int
+    fonte: str
+
+
 @dataclass(frozen=True, slots=True)
 class Cotacao:
     ticker: str
@@ -68,9 +108,13 @@ class LinhaDemonstrativo:
     """Uma conta de um demonstrativo financeiro (formato dos dados abertos da CVM)."""
 
     cnpj: str
-    data_referencia: date
-    demonstrativo: str  # ex.: "DRE", "BPA", "BPP", "DFC"
+    cd_cvm: str
+    data_referencia: date  # fim do período (balanço: a data da posição)
+    inicio: date  # início do período; no balanço (BPA/BPP) é igual a data_referencia
+    demonstrativo: str  # "BPA", "BPP", "DRE", "DFC_MI", "DFC_MD", "DVA"
+    consolidado: bool  # False = individual (empresa sem demonstrativo consolidado)
     conta: str  # código hierárquico, ex.: "3.01"
     descricao: str
     valor: Decimal  # em R$ (já multiplicado pela escala da fonte)
+    versao: int  # reapresentação do documento (maior = mais recente)
     fonte: str
