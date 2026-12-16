@@ -18,7 +18,9 @@ from trader_ai.banco.series import coletado, gravar_cotacoes, ultima_data_precos
 from trader_ai.coletor.execucao import ResultadoColeta, executar_coleta
 from trader_ai.interfaces import FontePrecos
 
-SOBREPOSICAO = timedelta(days=7)  # a B3 não revisa preços; só cobre fim de semana e feriado
+# Cobre fim de semana e feriado. Visto em dez/2026: o anual e o diário do mesmo dia podem
+# divergir no volume (08/12: 6 papéis, < 3%, fechamento igual); na sobreposição vale o último lido.
+SOBREPOSICAO = timedelta(days=7)
 
 
 def coletar_precos(
