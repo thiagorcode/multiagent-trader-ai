@@ -5,9 +5,11 @@ todos (calculo, agentes, carteira...) podem depender dele.
 """
 
 from trader_ai.config.bancos import BancosIfData
+from trader_ai.config.cadastro_ativos import CadastroAtivos
 from trader_ai.config.carregar import (
     ErroConfig,
     carregar_bancos_ifdata,
+    carregar_cadastro_ativos,
     carregar_config,
     carregar_rubricas,
     validar_config,
@@ -18,10 +20,12 @@ from trader_ai.config.rubricas import Rubricas
 
 __all__ = [
     "BancosIfData",
+    "CadastroAtivos",
     "ConfigCarteira",
     "ErroConfig",
     "Rubricas",
     "carregar_bancos_ifdata",
+    "carregar_cadastro_ativos",
     "carregar_config",
     "carregar_rubricas",
     "validar_config",

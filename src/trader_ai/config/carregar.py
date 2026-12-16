@@ -7,6 +7,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from trader_ai.config.bancos import BancosIfData
+from trader_ai.config.cadastro_ativos import CadastroAtivos
 from trader_ai.config.carteira import ConfigCarteira
 from trader_ai.config.rubricas import Rubricas
 
@@ -14,6 +15,7 @@ PASTA_CONFIG = Path("config")
 ARQUIVO_CONFIG = PASTA_CONFIG / "config_carteira.yaml"
 ARQUIVO_RUBRICAS = PASTA_CONFIG / "rubricas_agentes.yaml"
 ARQUIVO_BANCOS = PASTA_CONFIG / "bancos_ifdata.yaml"
+ARQUIVO_CADASTRO = PASTA_CONFIG / "cadastro_ativos.yaml"
 
 
 class ErroConfig(Exception):
@@ -65,3 +67,13 @@ def validar_bancos_ifdata(dados: dict[str, Any], origem: str = "bancos") -> Banc
 
 def carregar_bancos_ifdata(caminho: Path = ARQUIVO_BANCOS) -> BancosIfData:
     return validar_bancos_ifdata(_ler_yaml(caminho), str(caminho))
+
+
+def carregar_cadastro_ativos(
+    config: ConfigCarteira, caminho: Path = ARQUIVO_CADASTRO
+) -> CadastroAtivos:
+    """Lê o cadastro e confere contra a matriz da config: todo destino precisa ser um setor dela."""
+    cadastro = _validar(CadastroAtivos, _ler_yaml(caminho), str(caminho))
+    if fora := cadastro.destinos_fora_da_matriz(config.matriz_sensibilidade.setores):
+        raise ErroConfig(f"{caminho}: setores fora da matriz_sensibilidade: {fora}")
+    return cadastro

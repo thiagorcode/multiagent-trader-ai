@@ -18,11 +18,17 @@ from trader_ai.calculo.reguas import validar_reguas
 from trader_ai.config import (
     ErroConfig,
     carregar_bancos_ifdata,
+    carregar_cadastro_ativos,
     carregar_config,
     carregar_rubricas,
 )
-from trader_ai.config.carregar import ARQUIVO_BANCOS, ARQUIVO_CONFIG, ARQUIVO_RUBRICAS
-from trader_ai.interfaces import IndiceB3
+from trader_ai.config.carregar import (
+    ARQUIVO_BANCOS,
+    ARQUIVO_CADASTRO,
+    ARQUIVO_CONFIG,
+    ARQUIVO_RUBRICAS,
+)
+from trader_ai.interfaces import AtivoUniverso, IndiceB3
 
 if TYPE_CHECKING:  # só para o mypy: em tempo de execução estes imports ficam nos comandos
     from sqlalchemy import Engine
@@ -37,6 +43,7 @@ def _validar_config(args: argparse.Namespace) -> int:
         rubricas = carregar_rubricas(args.rubricas)
         bancos = carregar_bancos_ifdata(args.bancos)
         reguas = validar_reguas(rubricas)
+        cadastro = carregar_cadastro_ativos(config, args.cadastro)
     except (ErroConfig, ValueError) as e:
         print(f"ERRO {e}", file=sys.stderr)
         return 1
@@ -52,6 +59,11 @@ def _validar_config(args: argparse.Namespace) -> int:
     print(f"   matriz: {len(m.setores)} setores x {len(m.colunas)} fatores")
     print(f"OK {args.rubricas} (versão {rubricas.versao_rubricas}, {reguas} réguas com faixas)")
     print(f"OK {args.bancos} ({len(bancos.bancos)} bancos ligados ao IF.data)")
+    print(
+        f"OK {args.cadastro} ({len(cadastro.setor_cvm)} setores CVM, "
+        f"{len(cadastro.setor_por_ticker)} setores e {len(cadastro.cnpj_por_ticker)} CNPJs "
+        "por ticker)"
+    )
     return 0
 
 
@@ -174,6 +186,146 @@ def _atualizar_diario(args: argparse.Namespace) -> int:
     return codigo
 
 
+def _coletar_codigos(args: argparse.Namespace) -> int:
+    from trader_ai.coletor.codigos import coletar_codigos
+    from trader_ai.coletor.cvm_fca import FonteCvmFca
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        hoje = date.today()
+        return [coletar_codigos(FonteCvmFca(http, hoje), "cvm", engine, hoje)]
+
+    return _executar_coleta(args, coletar)
+
+
+def _montar_universo(args: argparse.Namespace) -> int:
+    """Universo IBOV + SMLL -> tabela `ativos`. Registrado em `coletas` (alvo "universo")."""
+    from trader_ai.banco import universo as leitura
+    from trader_ai.banco.conexao import ErroConexao, criar_engine
+    from trader_ai.banco.series import gravar_ativos
+    from trader_ai.calculo.universo import DadosTicker, data_da_composicao, montar_universo
+    from trader_ai.coletor.execucao import executar_coleta
+    from trader_ai.interfaces import ErroFonte
+
+    try:
+        config = carregar_config(args.config)
+        cadastro = carregar_cadastro_ativos(config, args.cadastro)
+        engine = criar_engine()
+    except (ErroConfig, ErroConexao) as e:
+        print(f"ERRO {e}", file=sys.stderr)
+        return 1
+
+    u = config.universo
+    janela: list[date] = []
+
+    def montar() -> list[AtivoUniverso]:
+        with engine.connect() as c:
+            datas, composicao = leitura.composicao_recente(c, u.base)
+            try:
+                data_ref = data_da_composicao(datas, u.base)
+            except ValueError as e:
+                raise ErroFonte(str(e)) from e
+            # quem saiu dos índices é regravado como excluído (montar_universo: indices vazio)
+            tickers = sorted(composicao.keys() | leitura.tickers_gravados(c))
+            codigos = leitura.codigos(c, tickers)
+            empresas = leitura.empresas(c)
+            primeira = leitura.primeira_negociacao(c, tickers)
+            pregoes, volumes = leitura.volumes_ultimos_pregoes(c, tickers, u.liquidez.janela_dias)
+        if not pregoes:
+            raise ErroFonte("sem preços no banco: rode coletar-precos")
+        janela.extend(pregoes)
+        return montar_universo(
+            [
+                DadosTicker(t, composicao.get(t, frozenset()), primeira.get(t), volumes.get(t, []))
+                for t in tickers
+            ],
+            codigos=codigos,
+            empresas=empresas,
+            pregoes_janela=len(pregoes),
+            inicio_janela=pregoes[-1],
+            data_base=pregoes[0],
+            data_referencia=data_ref,
+            universo=u,
+            cadastro=cadastro,
+            listagem=args.listagem,
+            fonte=f"universo:listagem_{args.listagem}",
+        )
+
+    ativos: list[AtivoUniverso] = []
+
+    def buscar() -> list[AtivoUniverso]:
+        ativos.extend(montar())
+        return ativos
+
+    hoje = date.today()
+    try:
+        r = executar_coleta(
+            engine,
+            fonte="calculo",
+            alvo="universo",
+            inicio=hoje,
+            fim=hoje,
+            buscar=buscar,
+            gravar=gravar_ativos,
+        )
+    finally:
+        engine.dispose()
+    if r.erro:
+        print(f"ERRO {r.erro}", file=sys.stderr)
+        return 1
+    _imprimir_universo(ativos, r)
+    print(f"janela de liquidez: {len(janela)} pregões ({janela[-1]} a {janela[0]})")
+    if len(janela) < u.liquidez.janela_dias:
+        print(
+            f"ALERTA: a janela pede {u.liquidez.janela_dias} pregões e o banco só tem "
+            f"{len(janela)}: ADTV calculado com menos dias (rode coletar-precos)"
+        )
+    return 0
+
+
+def _imprimir_universo(ativos: list[AtivoUniverso], r: ResultadoColeta) -> None:
+    from collections import Counter
+
+    fora = [a for a in ativos if (a.motivo_exclusao or "").startswith("fora de ")]
+    membros = [a for a in ativos if a not in fora]
+    aprovados = [a for a in membros if a.aprovado]
+    print(f"universo: {len(membros)} ativos (carteira de {ativos[0].data_referencia})", end="")
+    print(f" · small caps: {sum(a.is_small_cap for a in membros)}")
+    print(f"aprovados: {len(aprovados)} · excluídos: {len(membros) - len(aprovados)}")
+    motivos = Counter(
+        m.split(":")[0].split(" nos ")[0]
+        for a in membros
+        for m in (a.motivo_exclusao or "").split("; ")
+        if m
+    )
+    for motivo, n in motivos.most_common():
+        print(f"   {motivo}: {n}")
+    if fora:
+        print(
+            f"saíram dos índices (regravados como excluídos): {', '.join(a.ticker for a in fora)}"
+        )
+    for a in ativos:
+        if a.alerta:
+            print(f"ALERTA {a.ticker}: {a.alerta}")
+    sem_setor = [a for a in membros if a.setor is None]
+    print(f"sem setor da matriz: {len(sem_setor)}")
+    for a in sem_setor:
+        print(f"   {a.ticker:<7} {a.motivo_sem_setor}")
+    print()
+    print(f"{'ticker':<7} {'setor':<22} {'small':<5} {'ADTV R$ mi':>10} {'desde':<10} situação")
+    for a in ativos:
+        adtv = (
+            f"{a.liquidez_media / 1_000_000:>10.1f}" if a.liquidez_media is not None else "-" * 10
+        )
+        situacao = "aprovado" if a.aprovado else f"excluído ({a.motivo_exclusao})"
+        print(
+            f"{a.ticker:<7} {a.setor or '-':<22} {'sim' if a.is_small_cap else '':<5} {adtv} "
+            f"{a.listado_desde or '-'!s:<10} {situacao}"
+        )
+    if r.resultado:
+        x = r.resultado
+        print(f"\ngravados em ativos: {x.novas} novos, {x.alteradas} alterados, {x.iguais} iguais")
+
+
 def _inteiro_positivo(texto: str) -> int:
     n = int(texto)
     if n < 1:
@@ -235,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--config", type=Path, default=ARQUIVO_CONFIG)
     p.add_argument("--rubricas", type=Path, default=ARQUIVO_RUBRICAS)
     p.add_argument("--bancos", type=Path, default=ARQUIVO_BANCOS)
+    p.add_argument("--cadastro", type=Path, default=ARQUIVO_CADASTRO)
     p.set_defaults(executar=_validar_config)
 
     p = sub.add_parser("coletar-macro", help="coleta séries do Banco Central (SGS) para o banco")
@@ -273,6 +426,24 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("coletar-cadastro", help="cadastro da CVM (setor de cada empresa)")
     p.add_argument("--timeout", type=float, default=60.0, help="segundos por chamada HTTP")
     p.set_defaults(executar=_coletar_cadastro)
+
+    p = sub.add_parser("coletar-codigos", help="tickers -> CNPJ pelo FCA da CVM")
+    p.add_argument("--timeout", type=float, default=60.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_coletar_codigos)
+
+    p = sub.add_parser(
+        "montar-universo", help="universo IBOV+SMLL com setor, liquidez e filtros -> ativos"
+    )
+    p.add_argument("--config", type=Path, default=ARQUIVO_CONFIG)
+    p.add_argument("--cadastro", type=Path, default=ARQUIVO_CADASTRO)
+    p.add_argument(
+        "--listagem",
+        choices=["precos", "fca"],
+        default="fca",
+        help="início da listagem: Data_Inicio_Listagem do FCA (com fallback para o 1º pregão) "
+        "ou só o 1º pregão em precos_diarios",
+    )
+    p.set_defaults(executar=_montar_universo)
 
     p = sub.add_parser(
         "coletar-prudencial", help="Basileia e inadimplência dos bancos (IF.data/BCB) p/ o banco"

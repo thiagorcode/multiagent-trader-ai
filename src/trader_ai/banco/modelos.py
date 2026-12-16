@@ -72,15 +72,47 @@ def _execucao_fk() -> Mapped[uuid.UUID]:
 
 
 class Ativo(Base):
+    """Universo de ativos (IBOV + SMLL) com setor da matriz, small cap, liquidez e o resultado
+    dos filtros. Recalculado por `trader montar-universo`; upsert por ticker.
+
+    Ticker que sai dos índices não é apagado (sem DELETE): cada montagem o regrava como
+    excluído "fora de IBOV/SMLL em <data>". Todo consumidor lê por `banco.universo.universo_atual`
+    (linhas da `data_referencia` mais recente), nunca a tabela crua.
+    shortcut: só a foto mais recente; trocar por tabela com histórico se precisar reconstruir o
+    universo de uma data passada.
+    """
+
     __tablename__ = "ativos"
     ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
-    nome: Mapped[str]
-    setor: Mapped[str]
+    data_referencia: Mapped[date] = mapped_column(Date)  # carteira dos índices usada
+    cnpj: Mapped[str | None] = mapped_column(String(18))
+    nome: Mapped[str | None]
+    setor_cvm: Mapped[str | None] = mapped_column(Text)
+    setor: Mapped[str | None]  # setor da matriz de sensibilidade; None = sem mapeamento
+    motivo_sem_setor: Mapped[str | None] = mapped_column(Text)
     subsetor: Mapped[str | None]
     segmento: Mapped[str | None]
     is_small_cap: Mapped[bool]
-    liquidez_media: Mapped[Decimal | None]
-    atualizado_em: Mapped[datetime] = _agora()
+    liquidez_media: Mapped[Decimal | None]  # ADTV em R$ na janela do config
+    listado_desde: Mapped[date | None] = mapped_column(Date)
+    aprovado: Mapped[bool]
+    motivo_exclusao: Mapped[str | None] = mapped_column(Text)
+    alerta: Mapped[str | None] = mapped_column(Text)
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
+class CodigoNegociacaoCvm(Base):
+    """Ticker -> CNPJ da companhia, pelo FCA da CVM. Liga preços e índices (por ticker) aos
+    balanços e ao cadastro (por CNPJ)."""
+
+    __tablename__ = "codigos_negociacao"
+    ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
+    cnpj: Mapped[str] = mapped_column(String(18), index=True)
+    nome: Mapped[str] = mapped_column(Text)
+    inicio_listagem: Mapped[date | None] = mapped_column(Date)
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
 
 
 class SerieMacro(Base):
@@ -405,6 +437,7 @@ class Coleta(Base):
 TABELAS_COLETA = frozenset(
     {
         "ativos",
+        "codigos_negociacao",
         "series_macro",
         "expectativas_focus",
         "empresas_cvm",

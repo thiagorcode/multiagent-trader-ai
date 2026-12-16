@@ -1,0 +1,81 @@
+# Cadastro dos ativos do universo (IBOV + SMLL): setor da matriz e correções por ticker.
+# Usado por `trader montar-universo`; `trader validar-config` confere que todo destino é um
+# setor de matriz_sensibilidade (config_carteira.yaml, seção 10).
+#
+# Tempo de listagem (montar-universo, padrão --listagem fca): inicio_listagem do override abaixo,
+# senão Data_Inicio_Listagem do FCA, senão 1º pregão em precos_diarios. NATU3 fica excluída de
+# propósito: a Natura &Co foi incorporada e a Natura Cosméticos relistada em 07/2025 (FCA:
+# 2025-07-01), relistagem real e não só troca de código.
+# Evidência da decisão (usuário, 16/12/2026): com a carteira de 16/12/2026, 9 ativos só passam no
+# filtro de 3 anos pela data do FCA/override, porque o código atual é recente em precos_diarios:
+#   ALOS3, AXIA3, MOTV3, MBRF3, EMBJ3, ISAE4, BRAV3, AZZA3, RIAA3.
+# Risco: a data da companhia não enxerga quebra de perímetro em fusão. MBRF3 (Marfrig + BRF,
+# 2025) e AZZA3 (Arezzo + Soma, 2024) herdam a listagem de uma das partes, mas a empresa
+# combinada tem pouco histórico: balanços e preços anteriores são de outra empresa.
+#
+# Ordem de decisão do setor de um ticker:
+#   1. setor_por_ticker (empresa cujo setor CVM não diz o que ela é)
+#   2. setor_cvm[SETOR_ATIV]  (SETOR_ATIV do cadastro da CVM, tabela empresas_cvm)
+#   3. setor_cvm[X] quando SETOR_ATIV = "Emp. Adm. Part. - X" (holding do setor X)
+#   Sem nenhum: o ativo fica no universo com setor vazio e o motivo (nada é inventado).
+#
+# Fora do mapa de propósito (sem setor equivalente na matriz; aparecem como "sem setor"):
+#   Bebidas e Fumo (ABEV3), Brinquedos e Lazer (SMFT3), Hospedagem e Turismo (CVCB3),
+#   Petroquímicos e Borracha (UNIP6), Bolsas de Valores (B3SA3),
+#   Emp. Adm. Part. - Intermediação Financeira (ITSA4), Emp. Adm. Part. - Sem Setor Principal (GGPS3).
+versao: 1
+
+setor_cvm:
+  "Bancos": Bancos
+  "Seguradoras e Corretoras": Seguradoras          # QUAL3 (corretora) tem override sem setor
+  "Petróleo e Gás": Petroleo_Gas
+  "Extração Mineral": Mineracao
+  "Metalurgia e Siderurgia": Siderurgia
+  "Papel e Celulose": Papel_Celulose
+  "Embalagens": Papel_Celulose                     # REVISAR: RANI3 (papel para embalagem)
+  "Agricultura (Açúcar, Álcool e Cana)": Agronegocio
+  "Alimentos": Agronegocio                         # REVISAR: frigoríficos exportadores ok; MDIA3/CAML3 são consumo
+  "Energia Elétrica": Energia_Eletrica
+  "Saneamento, Serv. Água e Gás": Saneamento
+  "Construção Civil, Mat. Constr. e Decoração": Construcao_Civil
+  "Comércio (Atacado e Varejo)": Varejo
+  "Têxtil e Vestuário": Varejo                     # REVISAR: consumo discricionário (calçados, moda)
+  "Serviços Médicos": Saude
+  "Farmacêutico e Higiene": Saude                  # REVISAR: HYPE3 ok; NATU3 tem override
+  "Educação": Educacao
+  # REVISAR: mistura locadoras (RENT3, MOVI3, VAMO3, ARML3, MILS3, SIMH3), logística (JSLG3,
+  # TGMA3) e concessões (ECOR3, MOTV3, RAIL3, HBSA3). Concessões se comportam mais como
+  # utilities indexadas ao IPCA; opção em aberto: setor próprio na matriz (decisão do usuário).
+  "Serviços Transporte e Logística": Locacao_Logistica
+  "Máquinas, Equipamentos, Veículos e Peças": Bens_de_Capital
+  "Telecomunicações": Telecom
+  "Comunicação e Informática": Tecnologia
+  # Holdings com o nome do setor abreviado (não batem com o nome cheio depois do prefixo)
+  "Emp. Adm. Part. - Const. Civil, Mat. Const. e Decoração": Construcao_Civil
+  "Emp. Adm. Part. - Máqs., Equip., Veíc. e Peças": Bens_de_Capital
+  "Emp. Adm. Part. - Serviços médicos": Saude
+
+setor_por_ticker:                                  # REVISAR: todos
+  # Shoppings e galpões (CVM: construção civil ou comércio)
+  ALOS3: Shoppings_Propriedades
+  IGTI11: Shoppings_Propriedades
+  MULT3: Shoppings_Propriedades
+  LOGG3: Shoppings_Propriedades
+  # Distribuição de combustíveis (CVM: comércio)
+  VBBR3: Petroleo_Gas
+  # Equipamentos (CVM: Emp. Adm. Part. - Metalurgia; comércio)
+  KEPL3: Bens_de_Capital
+  INTB3: Tecnologia
+  # Cosméticos com venda direta (CVM: farmacêutico)
+  NATU3: Varejo
+  # Sem setor de propósito: { setor: null, motivo: ... }
+  QUAL3: { setor: null, motivo: "corretora/administradora de benefícios: não é seguradora (decisão do usuário 16/12)" }
+
+cnpj_por_ticker:
+  # Código de negociação digitado errado no FCA 2025 e 2026 (CNPJ e nome conferidos na mesma
+  # linha do FCA e em empresas_cvm; confirmados pelo usuário em 16/12/2026). inicio_listagem =
+  # Data_Inicio_Listagem dessa mesma linha (o leitor do FCA a descarta junto com o código).
+  CSNA3: { cnpj: "33.042.730/0001-04", inicio_listagem: 1973-07-09, evidencia: "FCA: CIA SIDERURGICA NACIONAL, ON, código '4030'" }
+  CMIN3: { cnpj: "08.902.291/0001-15", inicio_listagem: 2021-02-12, evidencia: "FCA: CSN MINERAÇÃO S.A., ON, código '25585'" }
+  BPAC11: { cnpj: "30.306.294/0001-45", inicio_listagem: 2012-04-26, evidencia: "FCA: BCO BTG PACTUAL S.A., Units, código '000000'" }
+  MBRF3: { cnpj: "03.853.896/0001-40", inicio_listagem: 2007-06-29, evidencia: "FCA: MARFRIG GLOBAL FOODS S.A., ON, código 'ADR'; Marfrig incorporou a BRF e virou MBRF (2025)" }

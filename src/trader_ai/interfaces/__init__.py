@@ -5,6 +5,8 @@ o núcleo (calculo, carteira, agentes) depende só delas.
 """
 
 from trader_ai.interfaces.dados import (
+    AtivoUniverso,
+    CodigoNegociacao,
     Cotacao,
     EmpresaCadastro,
     ExpectativaAnual,
@@ -25,6 +27,7 @@ from trader_ai.interfaces.fontes import (
     FonteBalancos,
     FonteBenchmarks,
     FonteCadastro,
+    FonteCodigosNegociacao,
     FonteExpectativas,
     FonteIndices,
     FonteIndisponivel,
@@ -37,6 +40,8 @@ from trader_ai.interfaces.fontes import (
 from trader_ai.interfaces.modelo_ia import ModeloIA, RespostaIA
 
 __all__ = [
+    "AtivoUniverso",
+    "CodigoNegociacao",
     "Cotacao",
     "EmpresaCadastro",
     "ErroFonte",
@@ -44,6 +49,7 @@ __all__ = [
     "FonteBalancos",
     "FonteBenchmarks",
     "FonteCadastro",
+    "FonteCodigosNegociacao",
     "FonteExpectativas",
     "FonteIndices",
     "FonteIndisponivel",
