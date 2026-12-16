@@ -64,11 +64,18 @@ def ultima_data_precos(conexao: Connection, ano: int) -> date | None:
 
 
 def coletado(
-    conexao: Connection, alvo: str, *, desde: date | None = None, ate: date | None = None
+    conexao: Connection,
+    alvo: str,
+    *,
+    desde: date | None = None,
+    ate: date | None = None,
+    iniciada_desde: datetime | None = None,
 ) -> bool:
     """Houve coleta com sucesso de `alvo` começando em `desde` ou antes / terminando em `ate`
-    ou depois? (consulta o registro de coletas)"""
+    ou depois / iniciada em `iniciada_desde` ou depois? (consulta o registro de coletas)"""
     consulta = select(Coleta.id).where(Coleta.alvo == alvo, Coleta.status == "sucesso")
+    if iniciada_desde is not None:
+        consulta = consulta.where(Coleta.iniciado_em >= iniciada_desde)
     if desde is not None:
         consulta = consulta.where(Coleta.inicio <= desde)
     if ate is not None:

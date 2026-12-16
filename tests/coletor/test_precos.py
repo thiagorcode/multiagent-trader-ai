@@ -103,3 +103,18 @@ def test_desde_mais_antigo_preenche_o_comeco_do_ano(banco: BancoTeste) -> None:
     coletar_precos(fonte, "falsa", app, date(2025, 11, 1), HOJE)
     assert fonte.pedidos[0] == (date(2025, 11, 1), date(2025, 12, 31))
     assert _um(app, "SELECT count(*) FROM precos_diarios WHERE data = '2025-11-10'") == 1
+
+
+def test_rodada_em_31_12_nao_fecha_o_ano(banco: BancoTeste) -> None:
+    """Regressão (crítico): a coleta de 31/12 chega a 31/12, mas o ano só fecha com uma coleta
+    iniciada depois da virada. Anos 2098/2099 para o relógio real (iniciado_em) estar sempre
+    antes da virada; o fechamento de anos passados já é coberto pelo teste com 2025."""
+    app = banco.engine("app")
+    fonte = FonteFalsa({("PETR4", date(2098, 12, 29)): "10.00"})
+    coletar_precos(fonte, "falsa", app, date(2098, 12, 1), date(2098, 12, 31))
+    assert fonte.pedidos == [(date(2098, 12, 1), date(2098, 12, 31))]
+    fonte.fechamentos[("PETR4", date(2098, 12, 30))] = "11.00"  # publicado atrasado
+    fonte.pedidos.clear()
+    coletar_precos(fonte, "falsa", app, date(2098, 12, 1), date(2099, 1, 2))
+    assert fonte.pedidos[0] == (date(2098, 12, 29) - SOBREPOSICAO, date(2098, 12, 31))
+    assert _um(app, "SELECT count(*) FROM precos_diarios WHERE data = '2098-12-30'") == 1
