@@ -8,6 +8,7 @@ from sqlalchemy import Engine, text
 
 from tests.banco.apoio import BancoTeste
 from trader_ai.coletor.benchmarks import coletar_benchmarks
+from trader_ai.coletor.macro import SOBREPOSICAO as SOBREPOSICAO_SGS
 from trader_ai.interfaces import (
     FonteIndisponivel,
     IndicadorMacro,
@@ -38,10 +39,14 @@ class FonteIndicesFalsa:
 
 
 class FonteMacroFalsa:
+    def __init__(self) -> None:
+        self.pedidos: list[tuple[date, date]] = []
+
     def suporta(self) -> frozenset[IndicadorMacro]:
         return frozenset({IndicadorMacro.CDI_DIARIO})
 
     def serie(self, indicador: IndicadorMacro, inicio: date, fim: date) -> Sequence[PontoMacro]:
+        self.pedidos.append((inicio, fim))
         return [PontoMacro(indicador, date(2026, 12, 15), Decimal("0.055131"), "bcb_sgs:12")]
 
 
@@ -95,3 +100,14 @@ def test_indice_fora_do_ar_nao_derruba_os_outros(banco: BancoTeste) -> None:
     r = _coletar(fi, app)
     assert "503" in str(r["benchmark_ibov"]) and r["benchmark_smll"] == (3, 3, 0)
     assert r["benchmark_cdi"] == (1, 1, 0)
+
+
+def test_cdi_usa_a_sobreposicao_do_sgs(banco: BancoTeste) -> None:
+    """Revisão do SGS dentro de 90 dias chega a benchmarks_diarios como chega a series_macro."""
+    app = banco.engine("app")
+    macro = FonteMacroFalsa()
+    for _ in range(2):
+        coletar_benchmarks(
+            FonteIndicesFalsa(), "falsa", macro, "bcb_sgs", app, [], date(2026, 1, 1), HOJE
+        )
+    assert macro.pedidos[-1] == (date(2026, 12, 15) - SOBREPOSICAO_SGS, HOJE)

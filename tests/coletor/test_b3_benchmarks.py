@@ -41,6 +41,7 @@ def test_converte_formato_brasileiro_e_pula_nulos() -> None:
         _ano({(1, 2): "abc"}),
         _ano({(1, 2): "0,00"}),
         {"erro": "manutenção"},
+        {"results": _ano({})["results"][:30]},  # faltou o dia 31
     ],
 )
 def test_resposta_inesperada_e_erro(corpo: Any) -> None:

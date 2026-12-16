@@ -3,7 +3,8 @@
 API pública da B3 (estatísticas históricas do índice, mesma família da carteira teórica):
 https://sistemaswebb3-listados.b3.com.br/indexStatisticsProxy/IndexCall/GetPortfolioDay/
 seguida de {"index", "language", "year"} em JSON codificado em base64. Observado em dez/2026:
-- um ano por chamada: `results` tem 31 linhas (`day` 1..31) e colunas `rateValue1..12` (mês);
+- um ano por chamada: `results` tem 31 linhas (`day` 1..31, exigido) e colunas
+  `rateValue1..12` (mês);
   null = sem pregão (ou dia futuro/inexistente); `min` e `max` são resumos e ficam de fora;
 - números em formato brasileiro: "162.465,66".
 Valor com data impossível (ex.: 30/02) falha alto: o formato da API teria mudado.
@@ -42,6 +43,9 @@ class FonteB3Benchmarks:
 def ler_ano(indice: IndiceB3, ano: int, corpo: Any) -> list[PontoBenchmark]:
     pontos = []
     try:
+        dias = [int(linha["day"]) for linha in corpo["results"]]
+        if dias != list(range(1, 32)):
+            raise ValueError(f"esperados os dias 1..31, vieram {dias}")
         for linha in corpo["results"]:
             for mes in range(1, 13):
                 texto = linha[f"rateValue{mes}"]

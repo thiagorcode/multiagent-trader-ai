@@ -15,6 +15,7 @@ from sqlalchemy import Engine
 
 from trader_ai.banco.series import gravar_benchmarks, ultima_data_benchmark
 from trader_ai.coletor.execucao import ResultadoColeta, executar_coleta
+from trader_ai.coletor.macro import SOBREPOSICAO as SOBREPOSICAO_SGS
 from trader_ai.interfaces import (
     FonteBenchmarks,
     FonteMacro,
@@ -40,7 +41,7 @@ def coletar_benchmarks(
     resultados = []
     ontem = hoje - timedelta(days=1)
     for indice in indices:
-        inicio = _inicio(engine, indice.value, desde)
+        inicio = _inicio(engine, indice.value, desde, SOBREPOSICAO)
         resultados.append(
             executar_coleta(
                 engine,
@@ -52,7 +53,8 @@ def coletar_benchmarks(
                 gravar=gravar_benchmarks,
             )
         )
-    inicio = _inicio(engine, CDI, desde)
+    # Mesma sobreposição de `coletar_macro`: uma revisão do SGS chega aqui e em series_macro.
+    inicio = _inicio(engine, CDI, desde, SOBREPOSICAO_SGS)
     resultados.append(
         executar_coleta(
             engine,
@@ -67,10 +69,10 @@ def coletar_benchmarks(
     return resultados
 
 
-def _inicio(engine: Engine, indice: str, desde: date) -> date:
+def _inicio(engine: Engine, indice: str, desde: date, sobreposicao: timedelta) -> date:
     with engine.connect() as c:
         ultima = ultima_data_benchmark(c, indice)
-    return max(desde, ultima - SOBREPOSICAO) if ultima else desde
+    return max(desde, ultima - sobreposicao) if ultima else desde
 
 
 def _cdi(fonte: FonteMacro, inicio: date, fim: date) -> Sequence[PontoBenchmark]:

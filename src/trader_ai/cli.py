@@ -9,9 +9,10 @@ import argparse
 import logging
 import sys
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
 from trader_ai.config import (
     ErroConfig,
@@ -147,7 +148,9 @@ def _atualizar_diario(args: argparse.Namespace) -> int:
     from trader_ai.coletor.precos import coletar_precos
 
     def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
-        hoje = date.today()
+        # "Hoje" da B3, não do servidor: rodando em UTC (ex.: GitHub Actions) depois das 21h,
+        # date.today() já seria amanhã e o dia corrente entraria como "ontem" nos benchmarks.
+        hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
         cinco_anos = date(hoje.year - 5, 1, 1)
         sgs = FonteBcbSgs(http)
         return [
