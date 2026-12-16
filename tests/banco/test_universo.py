@@ -1,0 +1,115 @@
+"""`trader montar-universo` de ponta a ponta num banco real: leitura, janela de pregões e upsert."""
+
+from datetime import date, timedelta
+
+import pytest
+from sqlalchemy import Engine, text
+
+from tests.banco.apoio import BancoTeste
+from trader_ai.cli import main
+
+PETRO = "33.000.167/0001-01"
+
+
+def _preparar(admin: Engine) -> None:
+    pregoes = [date(2026, 9, 1) + timedelta(days=i) for i in range(70)]  # 70 pregões no mercado
+    with admin.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO composicao_indices VALUES "
+                "('IBOV', '2026-12-10', 'PETR4', 8, 1, 'f', now()),"
+                "('IBOV', '2026-12-15', 'PETR4', 8, 1, 'f', now()),"
+                "('IBOV', '2026-12-15', 'NOVA3', 1, 1, 'f', now()),"
+                "('SMLL', '2026-12-15', 'NOVA3', 1, 1, 'f', now()),"
+                "('IBOV', '2026-12-10', 'SAIU3', 1, 1, 'f', now()),"  # só na carteira antiga
+                "('IDIV', '2026-12-15', 'TAEE11', 1, 1, 'f', now())"  # fora da base do config
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO codigos_negociacao VALUES "
+                f"('PETR4', '{PETRO}', 'PETROBRAS', '1977-07-20', 'f', now()),"
+                "('NOVA3', '11.111.111/0001-11', 'NOVA', '2026-01-05', 'f', now())"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO empresas_cvm VALUES "
+                f"('{PETRO}', '9512', 'PETROBRAS', 'Petróleo e Gás', 'f', now())"
+            )
+        )
+        # PETR4: 30 mi/dia desde 2021; NOVA3: 9 mi/dia só nos últimos 7 pregões
+        c.execute(
+            text(
+                "INSERT INTO precos_diarios (ticker, data, fechamento, volume_financeiro, fonte) "
+                "VALUES ('PETR4', '2021-01-04', 30, 30000000, 'f')"
+            )
+        )
+        for i, d in enumerate(pregoes):
+            c.execute(
+                text(
+                    "INSERT INTO precos_diarios (ticker, data, fechamento, volume_financeiro, "
+                    "fonte) VALUES ('PETR4', :d, 30, 30000000, 'f')"
+                ),
+                {"d": d},
+            )
+            if i >= 63:
+                c.execute(
+                    text(
+                        "INSERT INTO precos_diarios (ticker, data, fechamento, volume_financeiro,"
+                        " fonte) VALUES ('NOVA3', :d, 10, 9000000, 'f')"
+                    ),
+                    {"d": d},
+                )
+
+
+def test_montar_universo(
+    banco: BancoTeste, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _preparar(banco.engine("admin"))
+    monkeypatch.setenv("DATABASE_URL", banco.url_app)
+
+    assert main(["montar-universo"]) == 0
+    saida = capsys.readouterr().out
+    assert "universo: 2 ativos (carteira de 2026-12-15) · small caps: 1" in saida
+    assert "gravados em ativos: 2 novos, 0 alterados, 0 iguais" in saida
+
+    with banco.engine("leitura").connect() as c:
+        linhas = c.execute(
+            text(
+                "SELECT ticker, setor, is_small_cap, liquidez_media, aprovado, motivo_exclusao,"
+                " motivo_sem_setor FROM ativos ORDER BY ticker"
+            )
+        ).all()
+    assert [tuple(x) for x in linhas] == [
+        (
+            "NOVA3",
+            None,
+            True,
+            # 7 de 63 pregões com 9 mi -> 1 mi/dia (dia sem negócio = 0)
+            pytest.approx(1_000_000),
+            False,
+            "liquidez: ADTV R$ 1,000,000 < R$ 3,000,000; listagem: desde 2026-11-03 (< 3 anos)",
+            "CNPJ 11.111.111/0001-11 fora do cadastro da CVM",
+        ),
+        ("PETR4", "Petroleo_Gas", False, pytest.approx(30_000_000), True, None, None),
+    ]
+
+    # rodar de novo não muda nada; com a listagem do FCA, NOVA3 muda a data e segue excluída
+    assert main(["montar-universo"]) == 0
+    assert "0 novos, 0 alterados, 2 iguais" in capsys.readouterr().out
+    assert main(["montar-universo", "--listagem", "fca"]) == 0
+    assert "0 novos, 2 alterados, 0 iguais" in capsys.readouterr().out  # muda a fonte e a data
+    with banco.engine("leitura").connect() as c:
+        desde = c.execute(text("SELECT listado_desde FROM ativos WHERE ticker='NOVA3'")).scalar()
+    assert desde == date(2026, 1, 5)
+
+
+def test_sem_composicao_e_erro_registrado(
+    banco: BancoTeste, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", banco.url_app)
+    assert main(["montar-universo"]) == 1
+    assert "rode coletar-indices" in capsys.readouterr().err
+    with banco.engine("leitura").connect() as c:
+        assert c.execute(text("SELECT status FROM coletas")).scalar_one() == "erro"

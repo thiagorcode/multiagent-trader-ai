@@ -1,0 +1,64 @@
+# Cadastro dos ativos do universo (IBOV + SMLL): setor da matriz e correções por ticker.
+# Usado por `trader montar-universo`; `trader validar-config` confere que todo destino é um
+# setor de matriz_sensibilidade (config_carteira.yaml, seção 10).
+#
+# Ordem de decisão do setor de um ticker:
+#   1. setor_por_ticker (empresa cujo setor CVM não diz o que ela é)
+#   2. setor_cvm[SETOR_ATIV]  (SETOR_ATIV do cadastro da CVM, tabela empresas_cvm)
+#   3. setor_cvm[X] quando SETOR_ATIV = "Emp. Adm. Part. - X" (holding do setor X)
+#   Sem nenhum: o ativo fica no universo com setor vazio e o motivo (nada é inventado).
+#
+# Fora do mapa de propósito (sem setor equivalente na matriz; aparecem como "sem setor"):
+#   Bebidas e Fumo (ABEV3), Brinquedos e Lazer (SMFT3), Hospedagem e Turismo (CVCB3),
+#   Petroquímicos e Borracha (UNIP6), Bolsas de Valores (B3SA3),
+#   Emp. Adm. Part. - Intermediação Financeira (ITSA4), Emp. Adm. Part. - Sem Setor Principal (GGPS3).
+versao: 1
+
+setor_cvm:
+  "Bancos": Bancos
+  "Seguradoras e Corretoras": Seguradoras          # REVISAR: QUAL3 é corretora de planos de saúde
+  "Petróleo e Gás": Petroleo_Gas
+  "Extração Mineral": Mineracao
+  "Metalurgia e Siderurgia": Siderurgia
+  "Papel e Celulose": Papel_Celulose
+  "Embalagens": Papel_Celulose                     # REVISAR: RANI3 (papel para embalagem)
+  "Agricultura (Açúcar, Álcool e Cana)": Agronegocio
+  "Alimentos": Agronegocio                         # REVISAR: frigoríficos exportadores ok; MDIA3/CAML3 são consumo
+  "Energia Elétrica": Energia_Eletrica
+  "Saneamento, Serv. Água e Gás": Saneamento
+  "Construção Civil, Mat. Constr. e Decoração": Construcao_Civil
+  "Comércio (Atacado e Varejo)": Varejo
+  "Têxtil e Vestuário": Varejo                     # REVISAR: consumo discricionário (calçados, moda)
+  "Serviços Médicos": Saude
+  "Farmacêutico e Higiene": Saude                  # REVISAR: HYPE3 ok; NATU3 tem override
+  "Educação": Educacao
+  "Serviços Transporte e Logística": Locacao_Logistica  # REVISAR: mistura locadoras, logística e concessões
+  "Máquinas, Equipamentos, Veículos e Peças": Bens_de_Capital
+  "Telecomunicações": Telecom
+  "Comunicação e Informática": Tecnologia
+  # Holdings com o nome do setor abreviado (não batem com o nome cheio depois do prefixo)
+  "Emp. Adm. Part. - Const. Civil, Mat. Const. e Decoração": Construcao_Civil
+  "Emp. Adm. Part. - Máqs., Equip., Veíc. e Peças": Bens_de_Capital
+  "Emp. Adm. Part. - Serviços médicos": Saude
+
+setor_por_ticker:                                  # REVISAR: todos
+  # Shoppings e galpões (CVM: construção civil ou comércio)
+  ALOS3: Shoppings_Propriedades
+  IGTI11: Shoppings_Propriedades
+  MULT3: Shoppings_Propriedades
+  LOGG3: Shoppings_Propriedades
+  # Distribuição de combustíveis (CVM: comércio)
+  VBBR3: Petroleo_Gas
+  # Equipamentos (CVM: Emp. Adm. Part. - Metalurgia; comércio)
+  KEPL3: Bens_de_Capital
+  INTB3: Tecnologia
+  # Cosméticos com venda direta (CVM: farmacêutico)
+  NATU3: Varejo
+
+cnpj_por_ticker:
+  # Código de negociação digitado errado no FCA 2025 e 2026 (CNPJ e nome conferidos na mesma
+  # linha do FCA e em empresas_cvm). REVISAR: confirmar.
+  CSNA3: { cnpj: "33.042.730/0001-04", evidencia: "FCA: CIA SIDERURGICA NACIONAL, ON, código '4030'" }
+  CMIN3: { cnpj: "08.902.291/0001-15", evidencia: "FCA: CSN MINERAÇÃO S.A., ON, código '25585'" }
+  BPAC11: { cnpj: "30.306.294/0001-45", evidencia: "FCA: BCO BTG PACTUAL S.A., Units, código '000000'" }
+  MBRF3: { cnpj: "03.853.896/0001-40", evidencia: "FCA: MARFRIG GLOBAL FOODS S.A., ON, código 'ADR'; Marfrig incorporou a BRF e virou MBRF (2025)" }

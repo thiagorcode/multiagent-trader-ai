@@ -167,6 +167,10 @@ uv run --env-file .env trader coletar-indices    # carteira do dia de IBOV, SMLL
 uv run --env-file .env trader coletar-balancos   # DFP (6 anos) e ITR (2 anos) da CVM, ~10 min na 1ª vez
 uv run --env-file .env trader coletar-cadastro   # cadastro da CVM: setor de cada empresa
 uv run --env-file .env trader coletar-prudencial # IF.data/BCB: Basileia, capital principal, inadimplência > 90d, 8 trimestres
+uv run --env-file .env trader coletar-codigos    # ticker -> CNPJ pelo FCA da CVM (ano atual + anterior)
+uv run --env-file .env trader montar-universo    # IBOV+SMLL -> ativos (setor, small cap, ADTV, filtros);
+                                                 # exige índices, preços, cadastro e códigos coletados;
+                                                 # setores/correções: config/cadastro_ativos.yaml
 docker compose up -d --wait     # Postgres 18 de dev (exige .env; copie de .env.example)
 docker compose down             # para o banco (dados ficam no volume; -v apaga)
 uv run --env-file .env alembic upgrade head      # aplica migrações (usa DATABASE_URL_ADMIN)

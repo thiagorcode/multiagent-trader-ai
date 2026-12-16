@@ -1,0 +1,115 @@
+"""Universo: small cap, ADTV com dia sem negócio = 0, tempo de listagem e setor da matriz."""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from trader_ai.calculo.universo import DadosTicker, montar_universo
+from trader_ai.config import CadastroAtivos, carregar_config
+from trader_ai.interfaces import AtivoUniverso, CodigoNegociacao, EmpresaCadastro
+
+UNIVERSO = carregar_config().universo  # large_mid R$ 20 mi, small_cap R$ 3 mi, 3 anos
+CADASTRO = CadastroAtivos.model_validate(
+    {
+        "versao": 1,
+        "setor_cvm": {"Petróleo e Gás": "Petroleo_Gas", "Bancos": "Bancos"},
+        "setor_por_ticker": {"VBBR3": "Petroleo_Gas"},
+        "cnpj_por_ticker": {"CSNA3": {"cnpj": "33.042.730/0001-04", "evidencia": "x"}},
+    }
+)
+PETRO, BANCO, CSN = "33.000.167/0001-01", "60.872.504/0001-23", "33.042.730/0001-04"
+CODIGOS = {
+    t: CodigoNegociacao(t, c, "FCA " + t, date(1977, 7, 20), "fca")
+    for t, c in [("PETR4", PETRO), ("PETR3", PETRO), ("ITSA4", BANCO), ("CSNA3", "errado")]
+}
+EMPRESAS = {
+    PETRO: EmpresaCadastro(PETRO, "9512", "PETROBRAS", "Emp. Adm. Part. - Petróleo e Gás", "c"),
+    BANCO: EmpresaCadastro(BANCO, "19348", "ITAUSA", "Intermediação Financeira", "c"),
+    CSN: EmpresaCadastro(CSN, "4030", "CSN", "Metalurgia e Siderurgia", "c"),
+}
+BASE = date(2026, 12, 14)
+MI = Decimal(1_000_000)
+
+
+def _um(
+    ticker: str = "PETR4",
+    indices: frozenset[str] = frozenset({"IBOV"}),
+    listado: date | None = date(2021, 1, 4),
+    volumes: list[Decimal | None] | None = None,
+    pregoes: int = 4,
+) -> AtivoUniverso:
+    dados = DadosTicker(ticker, indices, listado, [21 * MI] * 4 if volumes is None else volumes)
+    (ativo,) = montar_universo(
+        [dados],
+        codigos=CODIGOS,
+        empresas=EMPRESAS,
+        pregoes_janela=pregoes,
+        data_base=BASE,
+        data_referencia=date(2026, 12, 16),
+        universo=UNIVERSO,
+        cadastro=CADASTRO,
+        fonte="teste",
+    )
+    return ativo
+
+
+def test_ativo_aprovado_com_setor_da_holding_e_classes_separadas() -> None:
+    a = _um()
+    assert a.aprovado and a.liquidez_media == Decimal("21000000.00")
+    assert (a.cnpj, a.nome, a.setor) == (PETRO, "PETROBRAS", "Petroleo_Gas")  # prefixo removido
+    assert not a.is_small_cap and a.data_referencia == date(2026, 12, 16)
+    assert _um("PETR3").setor == "Petroleo_Gas"
+
+
+def test_dia_sem_negocio_conta_zero_no_adtv() -> None:
+    # 21 mi em 3 de 4 pregões e um volume nulo: média 15,75 mi < 20 mi (large/mid)
+    a = _um(volumes=[21 * MI, 21 * MI, 21 * MI, None], pregoes=4)
+    assert a.liquidez_media == Decimal("15750000.00")
+    assert a.motivo_exclusao == "liquidez: ADTV R$ 15,750,000 < R$ 20,000,000"
+    assert _um(volumes=[21 * MI] * 3, pregoes=4).liquidez_media == Decimal("15750000.00")
+
+
+def test_no_ibov_e_no_smll_e_small_cap_com_minimo_de_small() -> None:
+    a = _um(indices=frozenset({"IBOV", "SMLL"}), volumes=[4 * MI] * 4)
+    assert a.is_small_cap and a.aprovado  # 4 mi >= 3 mi
+    assert not _um(indices=frozenset({"IBOV"}), volumes=[4 * MI] * 4).aprovado
+
+
+def test_sem_preco_e_listagem_curta_acumulam_motivos() -> None:
+    a = _um(volumes=[], listado=date(2024, 1, 2))
+    assert a.liquidez_media is None
+    assert a.motivo_exclusao == (
+        "sem preço nos últimos 4 pregões; listagem: desde 2024-01-02 (< 3 anos)"
+    )
+    assert _um(listado=date(2023, 12, 14)).aprovado  # exatamente 3 anos antes da data base
+    assert _um(listado=None).motivo_exclusao == "listagem: sem data de início"
+
+
+def test_setor_override_cnpj_override_e_sem_setor() -> None:
+    assert _um("VBBR3").setor == "Petroleo_Gas"  # por ticker, mesmo sem código no FCA
+    csn = _um("CSNA3")
+    assert (csn.cnpj, csn.setor) == (CSN, None)
+    assert csn.motivo_sem_setor == "setor CVM sem mapeamento: Metalurgia e Siderurgia"
+    assert _um("XPTO3").motivo_sem_setor == "sem CNPJ: ticker sem código válido no FCA"
+    itsa = _um("ITSA4")
+    assert itsa.setor is None and itsa.aprovado  # sem setor não exclui
+    assert _um("ITSA4").nome == "ITAUSA"
+
+
+def test_29_de_fevereiro_e_janela_vazia() -> None:
+    base_bissexta = date(2028, 2, 29)
+    (a,) = montar_universo(
+        [DadosTicker("PETR4", frozenset({"IBOV"}), date(2025, 2, 28), [21 * MI])],
+        codigos=CODIGOS,
+        empresas=EMPRESAS,
+        pregoes_janela=1,
+        data_base=base_bissexta,
+        data_referencia=base_bissexta,
+        universo=UNIVERSO,
+        cadastro=CADASTRO,
+        fonte="teste",
+    )
+    assert a.aprovado
+    with pytest.raises(ValueError, match="sem pregões"):
+        _um(pregoes=0)

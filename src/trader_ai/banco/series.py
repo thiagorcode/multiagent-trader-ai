@@ -1,4 +1,5 @@
-"""Persistência das séries coletadas (macro e Focus) e do registro de coletas."""
+"""Persistência do que é coletado ou recalculado por upsert (séries, cadastro, universo) e do
+registro de coletas."""
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -9,6 +10,8 @@ from sqlalchemy import Boolean, Connection, Table, func, literal_column, or_, se
 from sqlalchemy.dialects.postgresql import insert
 
 from trader_ai.banco.modelos import (
+    Ativo,
+    CodigoNegociacaoCvm,
     Coleta,
     ComposicaoIndice,
     Demonstrativo,
@@ -19,6 +22,8 @@ from trader_ai.banco.modelos import (
     SerieMacro,
 )
 from trader_ai.interfaces import (
+    AtivoUniverso,
+    CodigoNegociacao,
     Cotacao,
     EmpresaCadastro,
     ExpectativaAnual,
@@ -28,7 +33,8 @@ from trader_ai.interfaces import (
     PontoMacro,
 )
 
-LOTE = 5000  # linhas por INSERT: x colunas deve ficar < 65535 parâmetros (limite do Postgres)
+LOTE = 5000  # linhas por INSERT (menos em tabela larga: ver _upsert)
+MAX_PARAMETROS = 65535  # limite do Postgres por comando
 
 
 @dataclass(frozen=True)
@@ -169,9 +175,9 @@ def _upsert(
     `xmax = 0` no RETURNING identifica linhas recém-inseridas (truque padrão do Postgres).
     """
     assert isinstance(tabela, Table)
-    assert LOTE * len(tabela.columns) < 65535, "lote grande demais para o Postgres"
+    tamanho = min(LOTE, MAX_PARAMETROS // len(tabela.columns))  # linhas x colunas < limite
     novas = alteradas = 0
-    for lote in _lotes(linhas):
+    for lote in _lotes(linhas, tamanho):
         stmt = insert(tabela).values(list(lote))
         upsert = stmt.on_conflict_do_update(
             index_elements=list(tabela.primary_key.columns),
@@ -219,9 +225,9 @@ def registrar_coleta(
     )
 
 
-def _lotes(linhas: Sequence[dict[str, Any]]) -> Iterator[Sequence[dict[str, Any]]]:
-    for i in range(0, len(linhas), LOTE):
-        yield linhas[i : i + LOTE]
+def _lotes(linhas: Sequence[dict[str, Any]], tamanho: int) -> Iterator[Sequence[dict[str, Any]]]:
+    for i in range(0, len(linhas), tamanho):
+        yield linhas[i : i + tamanho]
 
 
 def gravar_empresas(conexao: Connection, empresas: Sequence[EmpresaCadastro]) -> ResultadoUpsert:
@@ -246,3 +252,43 @@ def gravar_prudenciais(
         for x in indicadores
     ]
     return _upsert(conexao, PrudencialIfData.__table__, linhas, valores=["valor"])
+
+
+def gravar_codigos(conexao: Connection, codigos: Sequence[CodigoNegociacao]) -> ResultadoUpsert:
+    linhas = [
+        {
+            "ticker": c.ticker,
+            "cnpj": c.cnpj,
+            "nome": c.nome,
+            "inicio_listagem": c.inicio_listagem,
+            "fonte": c.fonte,
+        }
+        for c in codigos
+    ]
+    return _upsert(
+        conexao,
+        CodigoNegociacaoCvm.__table__,
+        linhas,
+        valores=["cnpj", "nome", "inicio_listagem"],
+    )
+
+
+def gravar_ativos(conexao: Connection, ativos: Sequence[AtivoUniverso]) -> ResultadoUpsert:
+    valores = [
+        "data_referencia",
+        "cnpj",
+        "nome",
+        "setor_cvm",
+        "setor",
+        "motivo_sem_setor",
+        "is_small_cap",
+        "liquidez_media",
+        "listado_desde",
+        "aprovado",
+        "motivo_exclusao",
+    ]
+    linhas = [
+        {"ticker": a.ticker, "fonte": a.fonte, **{v: getattr(a, v) for v in valores}}
+        for a in ativos
+    ]
+    return _upsert(conexao, Ativo.__table__, linhas, valores=valores)

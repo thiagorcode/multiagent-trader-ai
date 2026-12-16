@@ -85,6 +85,43 @@ class EmpresaCadastro:
 
 
 @dataclass(frozen=True, slots=True)
+class CodigoNegociacao:
+    """Código de negociação na B3 (ex.: PETR4) de uma companhia aberta, pelo FCA da CVM.
+
+    Cada classe é um ativo próprio: PETR3 e PETR4 são dois códigos do mesmo CNPJ.
+    """
+
+    ticker: str
+    cnpj: str
+    nome: str
+    inicio_listagem: date | None  # Data_Inicio_Listagem da companhia (sobrevive a troca de código)
+    fonte: str
+
+
+@dataclass(frozen=True, slots=True)
+class AtivoUniverso:
+    """Um ticker do universo (IBOV + SMLL) com setor, small cap, liquidez e o resultado dos
+    filtros. Montado pelo `calculo`, gravado na tabela `ativos`."""
+
+    ticker: str
+    data_referencia: date  # carteira dos índices usada
+    cnpj: str | None
+    nome: str | None
+    setor_cvm: str | None
+    setor: str | None  # setor da matriz de sensibilidade
+    motivo_sem_setor: str | None
+    is_small_cap: bool
+    liquidez_media: Decimal | None  # ADTV, R$
+    listado_desde: date | None
+    motivo_exclusao: str | None  # None = aprovado nos filtros
+    fonte: str
+
+    @property
+    def aprovado(self) -> bool:
+        return self.motivo_exclusao is None
+
+
+@dataclass(frozen=True, slots=True)
 class Cotacao:
     ticker: str
     data: date

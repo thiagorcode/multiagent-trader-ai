@@ -10,6 +10,7 @@ from datetime import date
 from typing import Protocol
 
 from trader_ai.interfaces.dados import (
+    CodigoNegociacao,
     Cotacao,
     EmpresaCadastro,
     ExpectativaAnual,
@@ -76,6 +77,12 @@ class FonteProventos(Protocol):
 class FonteCadastro(Protocol):
     def empresas(self) -> Sequence[EmpresaCadastro]:
         """Companhias abertas não canceladas, uma por CNPJ."""
+        ...
+
+
+class FonteCodigosNegociacao(Protocol):
+    def codigos(self) -> Sequence[CodigoNegociacao]:
+        """Códigos de ações e units negociados em bolsa, um por ticker."""
         ...
 
 
