@@ -6,6 +6,12 @@
 # senão Data_Inicio_Listagem do FCA, senão 1º pregão em precos_diarios. NATU3 fica excluída de
 # propósito: a Natura &Co foi incorporada e a Natura Cosméticos relistada em 07/2025 (FCA:
 # 2025-07-01), relistagem real e não só troca de código.
+# Evidência da decisão (usuário, 16/12/2026): com a carteira de 16/12/2026, 9 ativos só passam no
+# filtro de 3 anos pela data do FCA/override, porque o código atual é recente em precos_diarios:
+#   ALOS3, AXIA3, MOTV3, MBRF3, EMBJ3, ISAE4, BRAV3, AZZA3, RIAA3.
+# Risco: a data da companhia não enxerga quebra de perímetro em fusão. MBRF3 (Marfrig + BRF,
+# 2025) e AZZA3 (Arezzo + Soma, 2024) herdam a listagem de uma das partes, mas a empresa
+# combinada tem pouco histórico: balanços e preços anteriores são de outra empresa.
 #
 # Ordem de decisão do setor de um ticker:
 #   1. setor_por_ticker (empresa cujo setor CVM não diz o que ela é)
