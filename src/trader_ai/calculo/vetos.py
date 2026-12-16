@@ -5,7 +5,9 @@ Cada veto sai com regra e motivo. Dado faltando para decidir vira ALERTA, nunca 
   com dívida líquida > 0 (decisão do usuário) e qualquer faixa "VETO" da régua (a rubrica repete
   o limite: se as duas divergirem, o veto sai de qualquer uma, nunca some);
 - prejuízo: mais de `max_anos_com_prejuizo` anos com lucro (controladores) < 0 nos últimos `anos`;
-- liquidez: ADTV abaixo do mínimo (small cap ou large/mid);
+- dívida sem dado para decidir (sem DFP, EBITDA, dívida ou caixa) -> alerta;
+- liquidez: ADTV abaixo do mínimo (small cap ou large/mid). O ADTV vem pronto (calculado na
+  montagem do universo, `ativos.liquidez_media`); None -> alerta;
 - eventos (recuperação judicial, ressalva da auditoria...): sem fonte ainda. Quem tiver o dado
   passa `eventos`; None = não verificado, com alerta.
 
@@ -34,14 +36,6 @@ class ResultadoVetos:
     alertas: tuple[str, ...]
 
 
-def adtv(volumes: Sequence[Decimal | None], janela: int) -> Decimal | None:
-    """Volume financeiro médio diário dos últimos `janela` pregões; None se faltar algum."""
-    ultimos = volumes[-janela:]
-    if janela <= 0 or len(ultimos) < janela or any(v is None for v in ultimos):
-        return None
-    return sum((v for v in ultimos if v is not None), Decimal(0)) / janela
-
-
 def vetos_deterministicos(
     regras: Vetos,
     liquidez: Liquidez,
@@ -56,6 +50,10 @@ def vetos_deterministicos(
     vetos: list[Veto] = []
     alertas: list[str] = []
 
+    if nota.grupo is GrupoRubrica.NAO_FINANCEIRA:
+        motivo = _divida_nao_verificada(serie)
+        if motivo:
+            alertas.append(f"dívida/EBITDA não verificada: {motivo}")
     if nota.grupo is GrupoRubrica.NAO_FINANCEIRA and serie:
         dl = divida_liquida_ebitda(serie[-1])
         limite = Decimal(str(regras.divida_liquida_ebitda_max))
@@ -108,3 +106,17 @@ def vetos_deterministicos(
         vetos += [Veto(f"evento.{e}", e) for e in eventos]
 
     return ResultadoVetos(tuple(vetos), tuple(alertas))
+
+
+def _divida_nao_verificada(serie: Sequence[Fundamentos]) -> str | None:
+    """Por que o veto de dívida não pôde ser decidido; None se foi (ou se não se aplica).
+    EBITDA <= 0 com dívida vira veto; com caixa líquido fica sem veto (a razão não existe, mas
+    a empresa não deve): ver `calculo.fundamentalista`."""
+    if not serie:
+        return "sem DFP"
+    f = serie[-1]
+    if f.ebitda is None:
+        return "EBITDA sem dado"
+    if f.divida_bruta is None or f.caixa is None:
+        return "dívida bruta ou caixa sem dado"
+    return None

@@ -13,7 +13,7 @@ from trader_ai.calculo.fundamentalista import (
     Situacao,
     nota_fundamentalista,
 )
-from trader_ai.calculo.vetos import ResultadoVetos, adtv, vetos_deterministicos
+from trader_ai.calculo.vetos import ResultadoVetos, vetos_deterministicos
 from trader_ai.config.carregar import carregar_config, carregar_rubricas
 from trader_ai.interfaces import MetricaPrudencial
 
@@ -162,6 +162,7 @@ def test_seguradora_sem_regua_de_roe() -> None:
     assert _sub(n, "rentabilidade").situacao is Situacao.SEM_REGUA
     assert _sub(n, "subscricao").nota == D(7)  # 90%
     assert n.nota is None and n.fracao_com_dado == D("0.5")
+    assert "rentabilidade sem régua: aguardando decisão do usuário" in n.alertas
 
 
 def _vetos(
@@ -226,7 +227,27 @@ def test_evento_desqualificante() -> None:
         _vetos(n, serie, eventos=["falencia"])
 
 
-def test_adtv() -> None:
-    assert adtv([D(1), D(2), D(3), D(5)], 3) == D(10) / 3
-    assert adtv([D(1), D(2)], 3) is None
-    assert adtv([D(1), None, D(2)], 3) is None
+@pytest.mark.parametrize(
+    ("mudanca", "motivo"),
+    [
+        ({"ebitda": None}, "EBITDA sem dado"),
+        ({"divida_bruta": None}, "dívida bruta ou caixa sem dado"),
+        ({"caixa": None}, "dívida bruta ou caixa sem dado"),
+    ],
+)
+def test_divida_sem_dado_vira_alerta(mudanca: dict[str, Decimal | None], motivo: str) -> None:
+    serie = _serie(**mudanca)
+    r = _vetos(_nota(EntradaFundamentalista(serie)), serie)
+    assert r.vetos == ()
+    assert f"dívida/EBITDA não verificada: {motivo}" in r.alertas
+
+
+def test_divida_sem_serie_vira_alerta() -> None:
+    n = _nota(EntradaFundamentalista([]))
+    assert "dívida/EBITDA não verificada: sem DFP" in _vetos(n, []).alertas
+
+
+def test_caixa_liquido_com_ebitda_negativo_nao_alerta_divida() -> None:
+    serie = _serie(ebitda=D(-10), caixa=D(700))
+    alertas = _vetos(_nota(EntradaFundamentalista(serie)), serie).alertas
+    assert not any("dívida" in a for a in alertas)
