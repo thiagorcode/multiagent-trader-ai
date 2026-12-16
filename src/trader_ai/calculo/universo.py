@@ -8,14 +8,21 @@ Cada classe é um ativo separado (PETR3 e PETR4 entram os dois, com o mesmo CNPJ
 - ADTV = soma do volume financeiro do ticker nos últimos `janela_dias` pregões do mercado,
   dividida pelo número de pregões. Dia sem negócio conta como zero: média só dos dias com
   negócio inflaria a liquidez de quem negocia pouco.
-- listagem: `listado_desde` + `historico_minimo_listagem_anos` <= data_base.
+- listagem: início + `historico_minimo_listagem_anos` <= data_base. Início (listagem="fca"):
+  override de CNPJ no config > Data_Inicio_Listagem do FCA > 1º pregão em precos_diarios. Com
+  override de CNPJ o FCA não é consultado (o código dele no FCA é lixo): sem data no override,
+  vale o 1º pregão. listagem="precos": só o 1º pregão.
+  shortcut: precos_diarios só cobre ~5 anos; basta para o mínimo de 3 anos da config.
+- composição: todos os índices da base precisam ter carteira, com datas próximas (ver
+  `data_da_composicao`).
 - setor sem mapeamento não exclui: o ativo fica com setor None e o motivo.
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
+from typing import Literal
 
 from trader_ai.config import CadastroAtivos
 from trader_ai.config.carteira import Universo
@@ -23,13 +30,30 @@ from trader_ai.interfaces import AtivoUniverso, CodigoNegociacao, EmpresaCadastr
 
 PREFIXO_HOLDING = "Emp. Adm. Part. - "
 CENTAVO = Decimal("0.01")
+# Carteiras dos índices coletadas em dias muito diferentes misturariam fotos (ex.: SMLL antigo
+# depois de um rebalanceamento); 7 dias cobre um feriado prolongado sem coleta.
+DIVERGENCIA_MAX_COMPOSICAO = timedelta(days=7)
+
+type Listagem = Literal["fca", "precos"]
+
+
+def data_da_composicao(datas: Mapping[str, date], base: Sequence[str]) -> date:
+    """Data de referência do universo: a mais recente entre as carteiras dos índices da base.
+    ValueError se faltar índice ou se as datas divergirem mais que DIVERGENCIA_MAX_COMPOSICAO."""
+    if faltam := [i for i in base if i not in datas]:
+        raise ValueError(f"sem composição de {faltam}: rode coletar-indices")
+    usadas = [datas[i] for i in base]
+    if max(usadas) - min(usadas) > DIVERGENCIA_MAX_COMPOSICAO:
+        detalhe = ", ".join(f"{i} {datas[i]}" for i in base)
+        raise ValueError(f"composições em datas distantes ({detalhe}): rode coletar-indices")
+    return max(usadas)
 
 
 @dataclass(frozen=True)
 class DadosTicker:
     ticker: str
     indices: frozenset[str]  # índices em que o ticker está na data de referência
-    listado_desde: date | None
+    primeiro_pregao: date | None  # 1ª data do ticker em precos_diarios
     volumes: Sequence[Decimal | None]  # volume nos pregões da janela em que houve negócio
 
 
@@ -43,6 +67,7 @@ def montar_universo(
     data_referencia: date,
     universo: Universo,
     cadastro: CadastroAtivos,
+    listagem: Listagem,
     fonte: str,
 ) -> list[AtivoUniverso]:
     if pregoes_janela < 1:
@@ -59,6 +84,12 @@ def montar_universo(
         cnpj = ligacao.cnpj if ligacao else codigo.cnpj if codigo else None
         empresa = empresas.get(cnpj) if cnpj else None
         setor, motivo_setor = _setor(t.ticker, cnpj, empresa, cadastro)
+        if listagem == "precos":
+            desde = t.primeiro_pregao
+        elif ligacao:
+            desde = ligacao.inicio_listagem or t.primeiro_pregao
+        else:
+            desde = (codigo.inicio_listagem if codigo else None) or t.primeiro_pregao
         small = IndiceB3.SMLL.value in t.indices
 
         motivos = []
@@ -72,11 +103,11 @@ def montar_universo(
                 motivos.append(f"liquidez: ADTV R$ {adtv:,.0f} < R$ {limite:,.0f}")
         else:
             motivos.append(f"sem preço nos últimos {pregoes_janela} pregões")
-        if t.listado_desde is None:
+        if desde is None:
             motivos.append("listagem: sem data de início")
-        elif t.listado_desde > minimo:
+        elif desde > minimo:
             anos = universo.historico_minimo_listagem_anos
-            motivos.append(f"listagem: desde {t.listado_desde} (< {anos} anos)")
+            motivos.append(f"listagem: desde {desde} (< {anos} anos)")
 
         ativos.append(
             AtivoUniverso(
@@ -89,7 +120,7 @@ def montar_universo(
                 motivo_sem_setor=motivo_setor,
                 is_small_cap=small,
                 liquidez_media=adtv,
-                listado_desde=t.listado_desde,
+                listado_desde=desde,
                 motivo_exclusao="; ".join(motivos) or None,
                 fonte=fonte,
             )

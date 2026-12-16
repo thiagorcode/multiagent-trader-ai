@@ -18,8 +18,8 @@ from trader_ai.interfaces import CodigoNegociacao, EmpresaCadastro
 
 def composicao_recente(
     conexao: Connection, indices: Collection[str]
-) -> tuple[date | None, dict[str, frozenset[str]]]:
-    """Carteira mais recente de cada índice: (data mais recente, ticker -> índices)."""
+) -> tuple[dict[str, date], dict[str, frozenset[str]]]:
+    """Carteira mais recente de cada índice: (índice -> data, ticker -> índices)."""
     recente = (
         select(ComposicaoIndice.indice, func.max(ComposicaoIndice.data).label("data"))
         .where(ComposicaoIndice.indice.in_(indices))
@@ -34,10 +34,11 @@ def composicao_recente(
         )
     ).all()
     por_ticker: dict[str, set[str]] = defaultdict(set)
-    for ticker, indice, _ in linhas:
+    datas: dict[str, date] = {}
+    for ticker, indice, data in linhas:
         por_ticker[ticker].add(indice)
-    data = max((d for *_, d in linhas), default=None)
-    return data, {t: frozenset(i) for t, i in por_ticker.items()}
+        datas[indice] = data
+    return datas, {t: frozenset(i) for t, i in por_ticker.items()}
 
 
 def codigos(conexao: Connection, tickers: Collection[str]) -> dict[str, CodigoNegociacao]:

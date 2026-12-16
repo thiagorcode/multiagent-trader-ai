@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from trader_ai.calculo.universo import DadosTicker, montar_universo
+from trader_ai.calculo.universo import DadosTicker, Listagem, data_da_composicao, montar_universo
 from trader_ai.config import CadastroAtivos, carregar_config
 from trader_ai.interfaces import AtivoUniverso, CodigoNegociacao, EmpresaCadastro
 
@@ -18,13 +18,23 @@ CADASTRO = CadastroAtivos.model_validate(
             "VBBR3": "Petroleo_Gas",
             "PETR3": {"setor": None, "motivo": "classe sem setor (teste)"},
         },
-        "cnpj_por_ticker": {"CSNA3": {"cnpj": "33.042.730/0001-04", "evidencia": "x"}},
+        "cnpj_por_ticker": {
+            "CSNA3": {"cnpj": "33.042.730/0001-04", "evidencia": "x"},
+            "MBRF3": {
+                "cnpj": "03.853.896/0001-40",
+                "evidencia": "x",
+                "inicio_listagem": "2007-06-29",
+            },
+        },
     }
 )
 PETRO, BANCO, CSN = "33.000.167/0001-01", "60.872.504/0001-23", "33.042.730/0001-04"
 CODIGOS = {
     t: CodigoNegociacao(t, c, "FCA " + t, date(1977, 7, 20), "fca")
     for t, c in [("PETR4", PETRO), ("PETR3", PETRO), ("ITSA4", BANCO), ("CSNA3", "errado")]
+} | {  # FCA sem data de listagem; MBRF3 aqui é um código do FCA que o override ignora
+    "NOVA3": CodigoNegociacao("NOVA3", BANCO, "NOVA", None, "fca"),
+    "MBRF3": CodigoNegociacao("MBRF3", BANCO, "LIXO", date(1900, 1, 1), "fca"),
 }
 EMPRESAS = {
     PETRO: EmpresaCadastro(PETRO, "9512", "PETROBRAS", "Emp. Adm. Part. - Petróleo e Gás", "c"),
@@ -41,6 +51,7 @@ def _um(
     listado: date | None = date(2021, 1, 4),
     volumes: list[Decimal | None] | None = None,
     pregoes: int = 4,
+    listagem: Listagem = "precos",
 ) -> AtivoUniverso:
     dados = DadosTicker(ticker, indices, listado, [21 * MI] * 4 if volumes is None else volumes)
     (ativo,) = montar_universo(
@@ -52,6 +63,7 @@ def _um(
         data_referencia=date(2026, 12, 16),
         universo=UNIVERSO,
         cadastro=CADASTRO,
+        listagem=listagem,
         fonte="teste",
     )
     return ativo
@@ -117,8 +129,35 @@ def test_29_de_fevereiro_e_janela_vazia() -> None:
         data_referencia=base_bissexta,
         universo=UNIVERSO,
         cadastro=CADASTRO,
+        listagem="precos",
         fonte="teste",
     )
     assert a.aprovado
     with pytest.raises(ValueError, match="sem pregões"):
         _um(pregoes=0)
+
+
+@pytest.mark.parametrize(
+    ("ticker", "primeiro_pregao", "esperado"),
+    [
+        ("PETR4", date(2025, 11, 10), date(1977, 7, 20)),  # FCA vence o 1º pregão (troca de código)
+        ("NOVA3", date(2025, 11, 10), date(2025, 11, 10)),  # FCA sem data: 1º pregão
+        ("XPTO3", date(2021, 1, 4), date(2021, 1, 4)),  # fora do FCA: 1º pregão
+        ("MBRF3", date(2025, 9, 23), date(2007, 6, 29)),  # override vence; FCA (1900) ignorado
+        ("CSNA3", date(2021, 1, 4), date(2021, 1, 4)),  # override sem data: 1º pregão, não FCA
+    ],
+)
+def test_prioridade_da_listagem_no_modo_fca(
+    ticker: str, primeiro_pregao: date, esperado: date
+) -> None:
+    assert _um(ticker, listado=primeiro_pregao, listagem="fca").listado_desde == esperado
+    assert _um(ticker, listado=primeiro_pregao).listado_desde == primeiro_pregao  # modo precos
+
+
+def test_data_da_composicao() -> None:
+    d = date(2026, 12, 15)
+    assert data_da_composicao({"IBOV": d, "SMLL": date(2026, 12, 8)}, ["IBOV", "SMLL"]) == d
+    with pytest.raises(ValueError, match=r"sem composição de \['SMLL'\]"):
+        data_da_composicao({"IBOV": d, "IDIV": d}, ["IBOV", "SMLL"])
+    with pytest.raises(ValueError, match="datas distantes"):
+        data_da_composicao({"IBOV": d, "SMLL": date(2026, 12, 7)}, ["IBOV", "SMLL"])

@@ -73,6 +73,9 @@ def test_montar_universo(
     saida = capsys.readouterr().out
     assert "universo: 2 ativos (carteira de 2026-12-15) · small caps: 1" in saida
     assert "gravados em ativos: 2 novos, 0 alterados, 0 iguais" in saida
+    # o banco tem 70 pregões; a janela da config (63) é atendida, sem alerta
+    assert "janela de liquidez: 63 pregões (2026-09-08 a 2026-11-09)" in saida
+    assert "ALERTA" not in saida
 
     with banco.engine("leitura").connect() as c:
         linhas = c.execute(
@@ -113,3 +116,53 @@ def test_sem_composicao_e_erro_registrado(
     assert "rode coletar-indices" in capsys.readouterr().err
     with banco.engine("leitura").connect() as c:
         assert c.execute(text("SELECT status FROM coletas")).scalar_one() == "erro"
+
+
+def test_composicao_faltando_ou_desencontrada_e_erro(
+    banco: BancoTeste, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", banco.url_app)
+    admin = banco.engine("admin")
+    with admin.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO composicao_indices VALUES ('IBOV','2026-12-15','PETR4',8,1,'f',now())"
+            )
+        )
+    assert main(["montar-universo"]) == 1
+    assert "sem composição de ['SMLL']" in capsys.readouterr().err
+
+    with admin.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO composicao_indices VALUES ('SMLL','2026-12-01','NOVA3',1,1,'f',now())"
+            )
+        )
+    assert main(["montar-universo"]) == 1
+    assert "datas distantes (IBOV 2026-12-15, SMLL 2026-12-01)" in capsys.readouterr().err
+    with banco.engine("leitura").connect() as c:
+        assert c.execute(text("SELECT count(*) FROM ativos")).scalar_one() == 0
+
+
+def test_janela_curta_gera_alerta(
+    banco: BancoTeste, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", banco.url_app)
+    with banco.engine("admin").begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO composicao_indices VALUES ('IBOV','2026-12-15','PETR4',8,1,'f',now()),"
+                "('SMLL','2026-12-15','PETR4',8,1,'f',now())"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO precos_diarios (ticker, data, fechamento, volume_financeiro, fonte) "
+                "VALUES ('PETR4', '2026-12-11', 30, 30000000, 'f'),"
+                "('PETR4', '2026-12-14', 30, 30000000, 'f')"
+            )
+        )
+    assert main(["montar-universo"]) == 0
+    saida = capsys.readouterr().out
+    assert "janela de liquidez: 2 pregões (2026-12-11 a 2026-12-14)" in saida
+    assert "ALERTA: a janela pede 63 pregões e o banco só tem 2" in saida

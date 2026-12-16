@@ -155,7 +155,7 @@ def _montar_universo(args: argparse.Namespace) -> int:
     from trader_ai.banco import universo as leitura
     from trader_ai.banco.conexao import ErroConexao, criar_engine
     from trader_ai.banco.series import gravar_ativos
-    from trader_ai.calculo.universo import DadosTicker, montar_universo
+    from trader_ai.calculo.universo import DadosTicker, data_da_composicao, montar_universo
     from trader_ai.coletor.execucao import executar_coleta
     from trader_ai.interfaces import ErroFonte
 
@@ -168,12 +168,15 @@ def _montar_universo(args: argparse.Namespace) -> int:
         return 1
 
     u = config.universo
+    janela: list[date] = []
 
     def montar() -> list[AtivoUniverso]:
         with engine.connect() as c:
-            data_ref, composicao = leitura.composicao_recente(c, u.base)
-            if data_ref is None:
-                raise ErroFonte(f"sem composição de {list(u.base)}: rode coletar-indices")
+            datas, composicao = leitura.composicao_recente(c, u.base)
+            try:
+                data_ref = data_da_composicao(datas, u.base)
+            except ValueError as e:
+                raise ErroFonte(str(e)) from e
             tickers = sorted(composicao)
             codigos = leitura.codigos(c, tickers)
             empresas = leitura.empresas(c)
@@ -181,20 +184,9 @@ def _montar_universo(args: argparse.Namespace) -> int:
             pregoes, volumes = leitura.volumes_ultimos_pregoes(c, tickers, u.liquidez.janela_dias)
         if not pregoes:
             raise ErroFonte("sem preços no banco: rode coletar-precos")
-
-        def listado_desde(t: str) -> date | None:
-            # FCA (sobrevive a troca de código); sem data lá, 1º pregão em precos_diarios.
-            # shortcut: precos_diarios só cobre ~5 anos; basta para o mínimo de 3 anos da config.
-            if args.listagem == "fca":
-                ligacao = cadastro.cnpj_por_ticker.get(t)
-                if ligacao and ligacao.inicio_listagem:
-                    return ligacao.inicio_listagem
-                if (cod := codigos.get(t)) and cod.inicio_listagem:
-                    return cod.inicio_listagem
-            return primeira.get(t)
-
+        janela.extend(pregoes)
         return montar_universo(
-            [DadosTicker(t, composicao[t], listado_desde(t), volumes.get(t, [])) for t in tickers],
+            [DadosTicker(t, composicao[t], primeira.get(t), volumes.get(t, [])) for t in tickers],
             codigos=codigos,
             empresas=empresas,
             pregoes_janela=len(pregoes),
@@ -202,6 +194,7 @@ def _montar_universo(args: argparse.Namespace) -> int:
             data_referencia=data_ref,
             universo=u,
             cadastro=cadastro,
+            listagem=args.listagem,
             fonte=f"universo:listagem_{args.listagem}",
         )
 
@@ -228,6 +221,12 @@ def _montar_universo(args: argparse.Namespace) -> int:
         print(f"ERRO {r.erro}", file=sys.stderr)
         return 1
     _imprimir_universo(ativos, r)
+    print(f"janela de liquidez: {len(janela)} pregões ({janela[-1]} a {janela[0]})")
+    if len(janela) < u.liquidez.janela_dias:
+        print(
+            f"ALERTA: a janela pede {u.liquidez.janela_dias} pregões e o banco só tem "
+            f"{len(janela)}: ADTV calculado com menos dias (rode coletar-precos)"
+        )
     return 0
 
 
