@@ -288,3 +288,29 @@ def test_em_circulacao(total: int, tesouraria: int, circulacao: int | None) -> N
         "x", date(2025, 12, 31), 1, total, 0, total, tesouraria, 0, tesouraria, "f"
     )
     assert x.em_circulacao == circulacao
+
+
+def test_composicao_com_duas_versoes_fica_a_maior() -> None:
+    # Inter & Co, DFP 2021 (real): v1 e v2 do mesmo documento no arquivo
+    inter = "42.737.954/0001-21;2021-12-31;{v};INTER;228521790;37718654;266240444;0;0;{t}"
+    r = ler_composicao(
+        "dfp", 2021, _zip(ano=2021, capital=[inter.format(v=1, t=0), inter.format(v=2, t=5)])
+    )
+    assert [(x.versao, x.tesouraria_total) for x in r] == [(2, 5)]
+    # versão antiga negativa não importa; a mais nova negativa tira o documento
+    assert (
+        len(
+            ler_composicao(
+                "dfp",
+                2021,
+                _zip(ano=2021, capital=[inter.format(v=1, t=-1), inter.format(v=2, t=0)]),
+            )
+        )
+        == 1
+    )
+    assert (
+        ler_composicao(
+            "dfp", 2021, _zip(ano=2021, capital=[inter.format(v=1, t=0), inter.format(v=2, t=-1)])
+        )
+        == []
+    )

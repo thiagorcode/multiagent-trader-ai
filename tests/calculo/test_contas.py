@@ -431,7 +431,7 @@ def test_dividendos_recebidos_e_entradas_sao_ignorados() -> None:
 
 def test_sem_linha_de_dividendos_e_zero_sem_detalhe_ou_sem_dfc_e_none() -> None:
     assert _financiamento(("Captação de empréstimos", "10")) == 0
-    assert mapear(WEG).dividendos_pagos == 0  # DFC sem financiamento: nada pago
+    assert mapear(WEG).dividendos_pagos is None  # DFC sem a linha 6.03: não detalha
     # Santander 2025: DFC só com o total de 6.03, sem detalhar -> não dá para dizer que pagou 0
     assert _financiamento() is None
     sem_dfc = [x for x in WEG if x.demonstrativo != "DFC_MI"]
@@ -463,3 +463,16 @@ def test_banco_tambem_tem_dividendos_pagos() -> None:
         ]
     )
     assert (f.tipo, f.dividendos_pagos) == (TipoPlano.BANCO, Decimal(48299))  # Itaú 2025
+
+
+@pytest.mark.parametrize(
+    "descricao",
+    [
+        "Dividendos pagos a minoritários",  # MYPK3 2025
+        "Dividendos (Controladas) pagos a minoritários",  # MBRF3 2020/21
+        "Pagamento de custos de estruturação da divida",  # DIRR3 2025
+        "Dividendos a Pagar",  # TEND3 ITR 2026
+    ],
+)
+def test_linhas_reais_que_nao_sao_dividendos_da_controladora(descricao: str) -> None:
+    assert _financiamento((descricao, "-100"), ("Dividendos pagos", "-1")) == Decimal(1)

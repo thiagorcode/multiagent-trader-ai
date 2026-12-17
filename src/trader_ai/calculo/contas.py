@@ -20,9 +20,10 @@ Contas do plano padrão da CVM (ST_CONTA_FIXA = S, conferido no DFP 2025), plano
 - dividendos pagos (todos os planos, inclusive bancos): soma das saídas (valor < 0) em 6.03.XX que
   falam de dividendos ou JCP, na mesma DFC do FCO. Fora: recebidos, os pagos a não controladores
   (o valuation olha o acionista da controladora, como o lucro; linha mista "controladores e não
-  controladores" fica dentro, não dá para separar) e "principal e dividendos sobre obrigações
-  com investidores" (passivo, não provento). 0 = a DFC detalha o financiamento e não tem a linha;
-  None = sem DFC, ou 6.03 sem nenhuma linha filha (Santander 2025: só o total, não é "não pagou").
+  controladores" fica dentro, não dá para separar; "minoritários" = não controladores) e
+  "principal e dividendos sobre obrigações com investidores" (passivo, não provento). 0 = a DFC
+  detalha o financiamento e não tem a linha; None = sem DFC, sem a linha 6.03, ou 6.03 sem
+  nenhuma linha filha (Santander 2025: só o total, não é "não pagou").
 Lucro e PL são achados pela descrição porque o código muda entre os planos.
 Bancos (3.01 "Intermediação Financeira") e seguradoras (3.01 "Seguradoras") usam outro plano:
 EBIT, EBITDA, dívida, caixa, FCO e capex não têm o mesmo sentido e ficam None; o PL é achado
@@ -117,8 +118,10 @@ _SETOR_SEGUROS = re.compile(r"seguradoras", re.IGNORECASE)
 _MONETARIA = re.compile(r"monet[áa]ri", re.IGNORECASE)
 # "Div / Juros s/ o Capital Próprio" (Itaú), "Dividendos/JCP", "JSCP"
 _DIVIDENDOS = re.compile(r"divid|\bdiv\b|capital pr[óo]prio|\bjs?cp\b", re.IGNORECASE)
-_NAO_PROVENTO = re.compile(r"receb|principal e divid", re.IGNORECASE)
-_SO_NAO_CONTROLADORES = re.compile(r"n[ãa]o[- ]controlador", re.IGNORECASE)
+# "dívida" casa "divid" (DIRR3: "custos de estruturação da divida"); "a pagar" é provisão
+# (TEND3 ITR 2026: "Dividendos a Pagar"), não caixa pago
+_NAO_PROVENTO = re.compile(r"receb|principal e divid|\bd[íi]vidas?\b|a pagar", re.IGNORECASE)
+_SO_NAO_CONTROLADORES = re.compile(r"n[ãa]o[- ]controlador|minorit", re.IGNORECASE)
 # "controladores e não controladores": linha mista, fica (não dá para separar)
 _CONTROLADORES = re.compile(r"(?<!n[ãa]o[- ])controlador", re.IGNORECASE)
 
@@ -278,9 +281,11 @@ def _despesa_financeira(linhas: Iterable[LinhaDemonstrativo]) -> Decimal | None:
 
 
 def _dividendos_pagos(dfc: list[LinhaDemonstrativo]) -> Decimal | None:
-    financiamento = [x for x in dfc if re.fullmatch(r"6\.03\.\d+", x.conta)]  # filhos diretos
+    # shortcut: só filhos diretos de 6.03; nenhum neto (6.03.x.y) fala de dividendos no banco
+    # (dez/2026, DFP 6 anos + ITR 2 anos). Somar netos quando o filho não casar se aparecer.
+    financiamento = [x for x in dfc if re.fullmatch(r"6\.03\.\d+", x.conta)]
     total = next((x.valor for x in dfc if x.conta == "6.03"), None)
-    if not dfc or (not financiamento and total):
+    if total is None or (not financiamento and total):
         return None
     return -sum(
         (

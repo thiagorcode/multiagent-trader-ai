@@ -109,9 +109,9 @@ class EscalaAcoes(Modelo):
 
     # free float / circulação; o máximo passa de 1 para tolerar a defasagem entre o último ITR e
     # a carteira do índice (ações emitidas depois)
-    razao_em_acoes_min: PositiveFloat
-    razao_em_acoes_max: PositiveFloat
-    razao_milhares_min: PositiveFloat  # a partir daqui, a CVM está em milhares (x1000)
+    razao_em_acoes_min: Decimal = Field(gt=0)
+    razao_em_acoes_max: Decimal = Field(gt=0)
+    razao_milhares_min: Decimal = Field(gt=0)  # a partir daqui, a CVM está em milhares (x1000)
 
     @model_validator(mode="after")
     def _faixas_em_ordem(self) -> Self:

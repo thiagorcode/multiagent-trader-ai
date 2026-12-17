@@ -2,6 +2,8 @@
 
 Uma coleta (e uma transação) por documento e ano: alvo "dfp_2025", "itr_2026"... e, do mesmo
 ZIP (a fonte guarda o último baixado), a composição do capital: "capital_dfp_2025"...
+shortcut: DFP e ITR gravam na mesma chave (cnpj, data_referencia) da composição: se os dois
+trouxerem a mesma data, vale o último gravado (hoje o ITR não traz 31/12; rever se trouxer).
 Anos (prazos da CVM: DFP até 31/03, ITR do 1º trimestre até 15/05):
 - DFP: os ANOS_DFP últimos exercícios já publicados;
 - ITR: o ano do último ITR publicado e o anterior (o 4º trimestre = DFP - acumulado do 3º ITR).

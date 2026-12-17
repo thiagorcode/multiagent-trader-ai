@@ -14,7 +14,10 @@ Decisões:
   diferente); as duas ficam, distinguidas por `inicio`.
 - composição do capital ({doc}_cia_aberta_composicao_capital_{ano}.csv, no mesmo ZIP): uma linha
   por documento (DFP: 31/12; ITR: um por trimestre), quantidades sem unidade declarada (o
-  metadado da CVM não diz; há empresas em ações e em milhares de ações). Guardada como publicada.
+  metadado da CVM não diz; há empresas em ações e em milhares de ações). Guardada como publicada,
+  a maior VERSAO de cada documento. Documento descartado (linhas conflitantes ou quantidade
+  negativa) não apaga a linha que uma coleta anterior já gravou: o upsert não faz DELETE, então o
+  leitor (F3.2d) pode ver uma versão antiga desse documento.
 """
 
 import csv
@@ -71,8 +74,7 @@ class FonteCvmBalancos:
 
 def ler_composicao(doc: str, ano: int, conteudo: bytes) -> list[ComposicaoCapital]:
     nome = f"{doc}_cia_aberta_composicao_capital_{ano}.csv"
-    vistas: dict[tuple[str, date], ComposicaoCapital] = {}
-    descartadas: dict[tuple[str, date], str] = {}  # documento -> motivo
+    por_documento: dict[tuple[str, date], list[ComposicaoCapital]] = {}
     try:
         with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
             if nome not in z.namelist():
@@ -100,18 +102,43 @@ def ler_composicao(doc: str, ano: int, conteudo: bytes) -> list[ComposicaoCapita
                         )
                     except (KeyError, TypeError, ValueError) as e:
                         raise ErroFonte(f"{nome}, linha {numero}: inválida ({e!r})") from e
-                    chave = (item.cnpj, item.data_referencia)
-                    # Dado errado de uma empresa tira só o documento dela, não o ano inteiro
-                    # (Bradesco, DFP 2022: tesouraria publicada negativa).
-                    if any(int(x[c]) < 0 for c in COLUNAS_CAPITAL if c.startswith("QT_")):
-                        descartadas[chave] = "quantidade negativa"
-                    elif vistas.setdefault(chave, item) != item:
-                        descartadas[chave] = "linhas conflitantes"
+                    por_documento.setdefault((item.cnpj, item.data_referencia), []).append(item)
     except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, csv.Error) as e:
         raise ErroFonte(f"{doc.upper()} {ano}: arquivo inválido ({e})") from e
-    for (cnpj, data), motivo in sorted(descartadas.items()):
-        log.warning("CVM: composição do capital de %s em %s ignorada: %s", cnpj, data, motivo)
-    return [v for k, v in vistas.items() if k not in descartadas]
+    resultado: list[ComposicaoCapital] = []
+    for (cnpj, data), itens in sorted(por_documento.items()):
+        versao = max(x.versao for x in itens)  # reapresentação (Inter & Co, DFP 2021: v1 e v2)
+        ultimos = {x for x in itens if x.versao == versao}
+        # Dado errado de uma empresa tira só o documento dela, não o ano inteiro.
+        motivo = (
+            "linhas conflitantes"
+            if len(ultimos) > 1
+            else "quantidade negativa"  # Bradesco, DFP 2022: tesouraria negativa
+            if min(_quantidades(next(iter(ultimos)))) < 0
+            else None
+        )
+        if motivo:
+            log.warning(
+                "CVM: composição do capital de %s em %s ignorada (%s); uma versão já gravada "
+                "fica no banco",
+                cnpj,
+                data,
+                motivo,
+            )
+        else:
+            resultado.extend(ultimos)
+    return resultado
+
+
+def _quantidades(x: ComposicaoCapital) -> tuple[int, ...]:
+    return (
+        x.ordinarias,
+        x.preferenciais,
+        x.total,
+        x.tesouraria_ordinarias,
+        x.tesouraria_preferenciais,
+        x.tesouraria_total,
+    )
 
 
 def ler_zip(doc: str, ano: int, conteudo: bytes) -> list[LinhaDemonstrativo]:
