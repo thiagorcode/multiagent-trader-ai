@@ -131,6 +131,7 @@ O núcleo (`calculo`, `carteira`) não importa adaptadores. Fronteiras verificad
 | Balanços DFP/ITR, insiders | Portal de dados abertos da CVM |
 | Selic, IPCA, câmbio, crédito | API SGS do Banco Central |
 | Expectativas | Boletim Focus (API Olinda do BCB) |
+| Juro real (NTN-B) | Taxas do Tesouro Direto (dados abertos do Tesouro Transparente) |
 | Índices, composição, aluguel | Dados públicos da B3 |
 | Juros e macro dos EUA | FRED (chave gratuita) |
 | Conferência dos cálculos | bolsai, plano grátis |
@@ -167,9 +168,11 @@ uv run pre-commit run --all-files  # tudo que o commit roda
 uv run trader validar-config    # valida os YAMLs de config/, incl. bancos_ifdata.yaml (exit 1 se inválidos)
 uv run --env-file .env trader coletar-macro      # séries do BCB (SGS) -> banco, incremental
 uv run --env-file .env trader coletar-focus      # expectativas do Focus (mediana) -> banco
+uv run --env-file .env trader coletar-ntnb       # juro real da NTN-B mais longa (Tesouro Direto,
+                                                 # CSV de ~15 MB com todo o histórico) -> series_macro
 uv run --env-file .env trader coletar-precos     # cotações B3 (COTAHIST anual), 5 anos, por ano
 uv run --env-file .env trader coletar-indices    # carteira do dia de IBOV, SMLL e IDIV
-uv run --env-file .env trader atualizar-diario   # job diário: preços (COTAHIST diário), índices, SGS,
+uv run --env-file .env trader atualizar-diario   # job diário: preços (COTAHIST diário), índices, SGS, NTN-B,
                                                  # benchmarks IBOV/SMLL/IDIV/CDI; exit 1 se algo falhou
 uv run --env-file .env trader coletar-balancos   # DFP (6 anos) e ITR (2 anos) da CVM, ~10 min na 1ª vez
 uv run --env-file .env trader coletar-cadastro   # cadastro da CVM: setor de cada empresa
