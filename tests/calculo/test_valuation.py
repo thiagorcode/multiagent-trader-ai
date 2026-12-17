@@ -116,8 +116,12 @@ def test_historico_faltando_fica_no_limite_de_70_por_cento() -> None:
 
 
 def test_dois_subcriterios_faltando_fica_sem_nota() -> None:
-    n = _nota(_entrada(pares=(), dividendos_pagos=None, juro_real_ntnb=None))
-    # sem NTN-B: DCF e rendimento sem valor; sem pares: 35% + 15% + 20% faltando
+    n = _nota(_entrada(precos_mensais=(), pares=()))  # sem histórico (30%) e sem pares (20%)
+    assert [s.nome for s in n.subcriterios if s.nota is None] == [
+        "multiplo_vs_historico",
+        "multiplo_vs_pares",
+    ]
+    assert n.fracao_com_dado == D("0.5")
     assert n.nota is None
     assert "nota calculada sem valor" in n.alertas[-1]
 
