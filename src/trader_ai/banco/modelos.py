@@ -204,6 +204,24 @@ class Demonstrativo(Base):
     coletado_em: Mapped[datetime] = _agora()
 
 
+class ComposicaoCapitalCvm(Base):
+    """Ações do capital integralizado e em tesouraria (composição do capital do DFP/ITR da CVM),
+    por documento. Quantidades como publicadas: sem unidade na fonte (ações ou milhares)."""
+
+    __tablename__ = "composicao_capital"
+    cnpj: Mapped[str] = mapped_column(String(18), primary_key=True)
+    data_referencia: Mapped[date] = mapped_column(Date, primary_key=True)
+    versao: Mapped[int] = mapped_column(SmallInteger)
+    ordinarias: Mapped[int] = mapped_column(BigInteger)
+    preferenciais: Mapped[int] = mapped_column(BigInteger)
+    total: Mapped[int] = mapped_column(BigInteger)
+    tesouraria_ordinarias: Mapped[int] = mapped_column(BigInteger)
+    tesouraria_preferenciais: Mapped[int] = mapped_column(BigInteger)
+    tesouraria_total: Mapped[int] = mapped_column(BigInteger)
+    fonte: Mapped[str] = mapped_column(String(60))
+    coletado_em: Mapped[datetime] = _agora()
+
+
 class PrecoDiario(Base):
     __tablename__ = "precos_diarios"
     ticker: Mapped[str] = mapped_column(String(12), primary_key=True)
@@ -443,6 +461,7 @@ TABELAS_COLETA = frozenset(
         "empresas_cvm",
         "composicao_indices",
         "demonstrativos",
+        "composicao_capital",
         "indicadores_prudenciais",
         "precos_diarios",
         "benchmarks_diarios",

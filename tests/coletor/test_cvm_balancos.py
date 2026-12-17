@@ -8,9 +8,14 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from trader_ai.coletor.cvm_balancos import DEMONSTRATIVOS, FonteCvmBalancos, ler_zip
+from trader_ai.coletor.cvm_balancos import (
+    DEMONSTRATIVOS,
+    FonteCvmBalancos,
+    ler_composicao,
+    ler_zip,
+)
 from trader_ai.coletor.http import ClienteHttp, PoliticaRetentativa
-from trader_ai.interfaces import ErroFonte, FonteBalancos, LinhaDemonstrativo
+from trader_ai.interfaces import ComposicaoCapital, ErroFonte, FonteBalancos, LinhaDemonstrativo
 
 PETRO = "33.000.167/0001-01"
 FECHADA = "11.111.111/0001-11"  # só publica individual
@@ -47,10 +52,26 @@ def _bp(cnpj: str, conta: str, valor: str, ref: str = "2025-12-31") -> str:
     )
 
 
-def _zip(doc: str = "dfp", ano: int = 2025, pular: str = "", **conteudo: list[str]) -> bytes:
-    """`conteudo` por arquivo: DRE_con=[linhas...]. Arquivos não citados vão só com o cabeçalho."""
+CAB_CAPITAL = (
+    "CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;QT_ACAO_ORDIN_CAP_INTEGR;QT_ACAO_PREF_CAP_INTEGR;"
+    "QT_ACAO_TOTAL_CAP_INTEGR;QT_ACAO_ORDIN_TESOURO;QT_ACAO_PREF_TESOURO;QT_ACAO_TOTAL_TESOURO"
+)
+
+
+def _zip(
+    doc: str = "dfp",
+    ano: int = 2025,
+    pular: str = "",
+    capital: list[str] | None = None,
+    **conteudo: list[str],
+) -> bytes:
+    """`conteudo` por arquivo: DRE_con=[linhas...]. Arquivos não citados vão só com o cabeçalho.
+    `capital`: linhas da composição do capital (None = arquivo ausente)."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        if capital is not None:
+            texto = "\r\n".join([CAB_CAPITAL, *capital]) + "\r\n"
+            z.writestr(f"{doc}_cia_aberta_composicao_capital_{ano}.csv", texto.encode("latin-1"))
         for dem in DEMONSTRATIVOS:
             for suf in ("con", "ind"):
                 if f"{dem}_{suf}" == pular:
@@ -175,8 +196,10 @@ def test_fonte_baixa_o_arquivo_certo() -> None:
     pedidos: list[str] = []
 
     def manipulador(request: httpx.Request) -> httpx.Response:
-        pedidos.append(str(request.url))
-        return httpx.Response(200, content=_zip("itr", 2026, DRE_con=[_dre(PETRO, "3.01", "1")]))
+        url = str(request.url)
+        pedidos.append(url)
+        doc, ano = ("itr" if "/ITR/" in url else "dfp"), int(url[-8:-4])
+        return httpx.Response(200, content=_zip(doc, ano, DRE_con=[_dre(PETRO, "3.01", "1")]))
 
     http = ClienteHttp(
         politica=PoliticaRetentativa(tentativas=1),
@@ -188,6 +211,12 @@ def test_fonte_baixa_o_arquivo_certo() -> None:
     assert pedidos == [
         "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_2026.zip"
     ]
+    with pytest.raises(ErroFonte, match=r"falta itr_cia_aberta_composicao_capital_2026\.csv"):
+        fonte.composicao_capital(2026, trimestral=True)
+    assert len(pedidos) == 1  # a composição usa o ZIP já baixado
+    fonte.demonstrativos(2025, trimestral=False)
+    fonte.demonstrativos(2025, trimestral=False)
+    assert len(pedidos) == 2
 
 
 def test_csv_com_campo_gigante_e_erro_da_fonte() -> None:
@@ -195,3 +224,68 @@ def test_csv_com_campo_gigante_e_erro_da_fonte() -> None:
     Campo acima de csv.field_size_limit() (128 KB) levanta csv.Error."""
     with pytest.raises(ErroFonte, match="arquivo inválido"):
         ler_zip("dfp", 2025, _zip(DRE_con=[_dre(PETRO, "3.01", "1" * 200_000)]))
+
+
+# Linhas reais do DFP 2025 (sem unidade: Petrobras em ações, Itaú em milhares de ações)
+PETRO_CAPITAL = f"{PETRO};2025-12-31;1;PETROBRAS;7442231382;5446501379;12888732761;0;0;0"
+ITAU_CAPITAL = "60.872.504/0001-23;2025-12-31;2;ITAU;5617743;5409126;11026869;0;345;345"
+VOTORANTIM = "59.588.111/0001-03;2025-12-31;1;BV;2193305693;1201904359;3395210052;0;0;0"
+
+
+def test_composicao_do_capital_como_publicada() -> None:
+    r = ler_composicao(
+        "dfp", 2025, _zip(capital=[PETRO_CAPITAL, ITAU_CAPITAL, VOTORANTIM, VOTORANTIM])
+    )
+    assert len(r) == 3  # duplicata idêntica (Votorantim, real) some
+    itau = next(x for x in r if x.cnpj.startswith("60.872"))
+    assert itau == ComposicaoCapital(
+        "60.872.504/0001-23",
+        date(2025, 12, 31),
+        2,
+        5617743,
+        5409126,
+        11026869,
+        0,
+        345,
+        345,
+        "cvm:dfp_2025",
+    )
+    assert itau.em_circulacao == 11026524
+    petro = next(x for x in r if x.cnpj == PETRO)
+    assert petro.em_circulacao == 12888732761
+
+
+def test_composicao_conflitante_tira_so_o_documento() -> None:
+    outra = VOTORANTIM.replace("3395210052;0;0;0", "3395210052;1;0;1")
+    r = ler_composicao("itr", 2025, _zip("itr", capital=[PETRO_CAPITAL, VOTORANTIM, outra]))
+    assert [x.cnpj for x in r] == [PETRO]
+
+
+@pytest.mark.parametrize(
+    ("linha", "erro"),
+    [
+        (PETRO_CAPITAL.replace("12888732761", "1,2"), "linha 2: inválida"),
+        (PETRO_CAPITAL.replace(";0;0;0", ";-1;0;0"), "quantidade negativa"),
+    ],
+)
+def test_composicao_invalida_e_erro_da_fonte(linha: str, erro: str) -> None:
+    with pytest.raises(ErroFonte, match=erro):
+        ler_composicao("dfp", 2025, _zip(capital=[linha]))
+
+
+def test_composicao_sem_coluna_e_erro() -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        z.writestr("dfp_cia_aberta_composicao_capital_2025.csv", "CNPJ_CIA;DT_REFER;VERSAO\r\n")
+    with pytest.raises(ErroFonte, match="colunas ausentes"):
+        ler_composicao("dfp", 2025, buffer.getvalue())
+
+
+@pytest.mark.parametrize(
+    ("total", "tesouraria", "circulacao"), [(0, 0, None), (10, 11, None), (10, 3, 7)]
+)
+def test_em_circulacao(total: int, tesouraria: int, circulacao: int | None) -> None:
+    x = ComposicaoCapital(
+        "x", date(2025, 12, 31), 1, total, 0, total, tesouraria, 0, tesouraria, "f"
+    )
+    assert x.em_circulacao == circulacao

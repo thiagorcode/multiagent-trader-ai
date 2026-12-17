@@ -392,3 +392,73 @@ def test_receita_seguros_nao_casa_corretagem() -> None:
         ]
     )
     assert f.receita_seguros == Decimal(100)
+
+
+def _financiamento(*filhos: tuple[str, str]) -> Decimal | None:
+    total = _l("DFC_MI", "6.03", "Caixa Líquido Atividades de Financiamento", "-1")
+    linhas = [_l("DFC_MI", f"6.03.{i:02}", d, v) for i, (d, v) in enumerate(filhos, start=1)]
+    return mapear([*WEG, total, *linhas]).dividendos_pagos
+
+
+def test_dividendos_e_jcp_em_linhas_separadas_sem_nao_controladores() -> None:
+    # Petrobras / BB 2025 (R$ mil): a linha dos não controladores fica de fora
+    assert _financiamento(
+        ("Dividendos pagos a acionistas da Petrobras", "-100305000"),
+        ("Juros sobre o capital próprio pagos", "-500"),
+        ("Dividendos pagos a acionistas não controladores", "-387000"),
+        ("Dividendos ou juros sobre o capital próprio pagos aos acionistas controladores", "-7"),
+        ("Pagamento de juros sobre empréstimos", "-9999"),  # juros de dívida: não é provento
+        ("Captação de empréstimos", "5000"),
+    ) == Decimal(100305507)
+
+
+def test_linha_unica_de_dividendos_e_jcp() -> None:
+    assert _financiamento(("Pgto de Dividendos/Juros s/ Capital Próprio", "-2934611")) == Decimal(
+        2934611
+    )  # WEG 2025
+    assert _financiamento(("Dividendos e JSCP pagos", "-3")) == Decimal(3)
+
+
+def test_dividendos_recebidos_e_entradas_sao_ignorados() -> None:
+    assert _financiamento(
+        ("Dividendos recebidos", "-50"),  # recebido lançado no financiamento
+        ("Dividendos pagos", "20"),  # sinal positivo: não é saída
+        ("Pagamento de principal e dividendos sobre obrig. com investidores", "-8"),
+        ("Pagamento de dividendos", "-1"),
+    ) == Decimal(1)
+
+
+def test_sem_linha_de_dividendos_e_zero_sem_detalhe_ou_sem_dfc_e_none() -> None:
+    assert _financiamento(("Captação de empréstimos", "10")) == 0
+    assert mapear(WEG).dividendos_pagos == 0  # DFC sem financiamento: nada pago
+    # Santander 2025: DFC só com o total de 6.03, sem detalhar -> não dá para dizer que pagou 0
+    assert _financiamento() is None
+    sem_dfc = [x for x in WEG if x.demonstrativo != "DFC_MI"]
+    assert mapear(sem_dfc).dividendos_pagos is None
+
+
+def test_banco_tambem_tem_dividendos_pagos() -> None:
+    f = mapear(
+        [
+            _l("DRE", "3.01", "Receitas da Intermediação Financeira", "387118"),
+            _l("DRE", "3.03", "Resultado Bruto Intermediação Financeira", "138947"),
+            _l("DRE", "3.09", "Lucro/Prejuízo Consolidado do Período", "45849"),
+            _l("BPP", "2.08", "Patrimônio Líquido Consolidado", "214000"),
+            _l("DFC_MI", "6.01", "Caixa Líquido Atividades Operacionais", "7069"),
+            _l(
+                "DFC_MI",
+                "6.02.01",
+                "Div / Juros s/ o Capital Próprio Recebidos de Coligadas",
+                "450",
+            ),
+            _l("DFC_MI", "6.03", "Caixa Líquido Atividades de Financiamento", "-21698"),
+            _l(
+                "DFC_MI",
+                "6.03.07",
+                "Dividendos / Juros sobre o Capital Próprio Pagos a Acionistas não Controladores",
+                "-589",
+            ),
+            _l("DFC_MI", "6.03.08", "Dividendos / Juros sobre o Capital Próprio Pagos", "-21314"),
+        ]
+    )
+    assert (f.tipo, f.dividendos_pagos) == (TipoPlano.BANCO, Decimal(21314))  # Itaú 2025

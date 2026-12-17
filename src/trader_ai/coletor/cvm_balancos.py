@@ -12,6 +12,9 @@ Decisões:
 - consolidado quando o documento tem; individual só para quem não publica consolidado.
 - no ITR a DRE/DVA vêm duas vezes por conta: o trimestre e o acumulado do ano (DT_INI_EXERC
   diferente); as duas ficam, distinguidas por `inicio`.
+- composição do capital ({doc}_cia_aberta_composicao_capital_{ano}.csv, no mesmo ZIP): uma linha
+  por documento (DFP: 31/12; ITR: um por trimestre), quantidades sem unidade declarada (o
+  metadado da CVM não diz; há empresas em ações e em milhares de ações). Guardada como publicada.
 """
 
 import csv
@@ -24,7 +27,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from trader_ai.coletor.http import ClienteHttp
-from trader_ai.interfaces import ErroFonte, LinhaDemonstrativo
+from trader_ai.interfaces import ComposicaoCapital, ErroFonte, LinhaDemonstrativo
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +39,11 @@ COLUNAS = frozenset(
     | {"CD_CONTA", "DS_CONTA", "VL_CONTA"}
 )
 
+COLUNAS_CAPITAL = frozenset(
+    {"CNPJ_CIA", "DT_REFER", "VERSAO"}
+    | {f"QT_ACAO_{e}_{c}" for e in ("ORDIN", "PREF", "TOTAL") for c in ("CAP_INTEGR", "TESOURO")}
+)
+
 type Chave = tuple[str, date, date, str, str]
 
 
@@ -44,11 +52,62 @@ class FonteCvmBalancos:
 
     def __init__(self, http: ClienteHttp) -> None:
         self._http = http
+        self._ultimo: tuple[str, bytes] | None = None  # demonstrativos e capital: um só download
 
     def demonstrativos(self, ano: int, trimestral: bool) -> Sequence[LinhaDemonstrativo]:
         doc = "itr" if trimestral else "dfp"
-        conteudo = self._http.get_bytes(URL.format(DOC=doc.upper(), doc=doc, ano=ano))
-        return ler_zip(doc, ano, conteudo)
+        return ler_zip(doc, ano, self._baixar(doc, ano))
+
+    def composicao_capital(self, ano: int, trimestral: bool) -> Sequence[ComposicaoCapital]:
+        doc = "itr" if trimestral else "dfp"
+        return ler_composicao(doc, ano, self._baixar(doc, ano))
+
+    def _baixar(self, doc: str, ano: int) -> bytes:
+        url = URL.format(DOC=doc.upper(), doc=doc, ano=ano)
+        if self._ultimo is None or self._ultimo[0] != url:
+            self._ultimo = (url, self._http.get_bytes(url))
+        return self._ultimo[1]
+
+
+def ler_composicao(doc: str, ano: int, conteudo: bytes) -> list[ComposicaoCapital]:
+    nome = f"{doc}_cia_aberta_composicao_capital_{ano}.csv"
+    vistas: dict[tuple[str, date], ComposicaoCapital] = {}
+    conflitantes: set[tuple[str, date]] = set()
+    try:
+        with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
+            if nome not in z.namelist():
+                raise ErroFonte(f"{doc.upper()} {ano}: falta {nome} no ZIP")
+            with z.open(nome) as bruto:
+                leitor = csv.DictReader(
+                    io.TextIOWrapper(bruto, encoding="latin-1", newline=""), delimiter=";"
+                )
+                faltando = COLUNAS_CAPITAL - set(leitor.fieldnames or ())
+                if faltando:
+                    raise ErroFonte(f"{nome}: colunas ausentes {sorted(faltando)}")
+                for numero, x in enumerate(leitor, start=2):
+                    try:
+                        item = ComposicaoCapital(
+                            cnpj=x["CNPJ_CIA"],
+                            data_referencia=date.fromisoformat(x["DT_REFER"]),
+                            versao=int(x["VERSAO"]),
+                            ordinarias=_quantidade(x["QT_ACAO_ORDIN_CAP_INTEGR"]),
+                            preferenciais=_quantidade(x["QT_ACAO_PREF_CAP_INTEGR"]),
+                            total=_quantidade(x["QT_ACAO_TOTAL_CAP_INTEGR"]),
+                            tesouraria_ordinarias=_quantidade(x["QT_ACAO_ORDIN_TESOURO"]),
+                            tesouraria_preferenciais=_quantidade(x["QT_ACAO_PREF_TESOURO"]),
+                            tesouraria_total=_quantidade(x["QT_ACAO_TOTAL_TESOURO"]),
+                            fonte=f"cvm:{doc}_{ano}",
+                        )
+                    except (KeyError, TypeError, ValueError) as e:
+                        raise ErroFonte(f"{nome}, linha {numero}: inválida ({e!r})") from e
+                    chave = (item.cnpj, item.data_referencia)
+                    if vistas.setdefault(chave, item) != item:
+                        conflitantes.add(chave)
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, csv.Error) as e:
+        raise ErroFonte(f"{doc.upper()} {ano}: arquivo inválido ({e})") from e
+    for cnpj, data in sorted(conflitantes):
+        log.warning("CVM: composição do capital de %s em %s conflitante, ignorada", cnpj, data)
+    return [v for k, v in vistas.items() if k not in conflitantes]
 
 
 def ler_zip(doc: str, ano: int, conteudo: bytes) -> list[LinhaDemonstrativo]:
@@ -80,6 +139,13 @@ def ler_zip(doc: str, ano: int, conteudo: bytes) -> list[LinhaDemonstrativo]:
     except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, csv.Error) as e:
         raise ErroFonte(f"{doc.upper()} {ano}: arquivo inválido ({e})") from e
     return sem_duplicatas(linhas)
+
+
+def _quantidade(texto: str) -> int:
+    n = int(texto)
+    if n < 0:
+        raise ValueError(f"quantidade negativa {n}")
+    return n
 
 
 def ler_csv(

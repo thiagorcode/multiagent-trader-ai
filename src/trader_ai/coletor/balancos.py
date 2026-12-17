@@ -1,6 +1,7 @@
 """Caso de uso: coletar os demonstrativos da CVM (DFP e ITR) e gravar no banco.
 
-Uma coleta (e uma transação) por documento e ano: alvo "dfp_2025", "itr_2026"...
+Uma coleta (e uma transação) por documento e ano: alvo "dfp_2025", "itr_2026"... e, do mesmo
+ZIP (a fonte guarda o último baixado), a composição do capital: "capital_dfp_2025"...
 Anos (prazos da CVM: DFP até 31/03, ITR do 1º trimestre até 15/05):
 - DFP: os ANOS_DFP últimos exercícios já publicados;
 - ITR: o ano do último ITR publicado e o anterior (o 4º trimestre = DFP - acumulado do 3º ITR).
@@ -11,12 +12,18 @@ shortcut: reapresentação que remove uma conta deixa a linha antiga no banco (o
 raro, rever se a conferência com a bolsai mostrar diferença.
 """
 
+from collections.abc import Callable, Sequence
 from datetime import date
 from functools import partial
 
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
 
-from trader_ai.banco.series import coletado, gravar_demonstrativos
+from trader_ai.banco.series import (
+    ResultadoUpsert,
+    coletado,
+    gravar_composicao_capital,
+    gravar_demonstrativos,
+)
 from trader_ai.coletor.execucao import ResultadoColeta, executar_coleta
 from trader_ai.interfaces import FonteBalancos
 
@@ -36,22 +43,43 @@ def coletar_balancos(
 ) -> list[ResultadoColeta]:
     alvos = anos_a_coletar(hoje)
     recentes = {alvos[ANOS_DFP - 1], alvos[-2], alvos[-1]}
-    resultados = []
+    resultados: list[ResultadoColeta] = []
     for doc, ano in alvos:
-        alvo = f"{doc}_{ano}"
-        if (doc, ano) not in recentes:
-            with engine.connect() as c:
-                if coletado(c, alvo):
-                    continue
-        resultados.append(
-            executar_coleta(
-                engine,
-                fonte=nome_fonte,
-                alvo=alvo,
-                inicio=date(ano, 1, 1),
-                fim=date(ano, 12, 31),
-                buscar=partial(fonte.demonstrativos, ano, doc == "itr"),
-                gravar=gravar_demonstrativos,
-            )
+        trimestral, recente = doc == "itr", (doc, ano) in recentes
+        coleta = partial(_coletar, engine, nome_fonte, ano, recente)
+        resultados += coleta(
+            f"{doc}_{ano}", partial(fonte.demonstrativos, ano, trimestral), gravar_demonstrativos
+        )
+        resultados += coleta(
+            f"capital_{doc}_{ano}",
+            partial(fonte.composicao_capital, ano, trimestral),
+            gravar_composicao_capital,
         )
     return resultados
+
+
+def _coletar[T](
+    engine: Engine,
+    nome_fonte: str,
+    ano: int,
+    recente: bool,
+    alvo: str,
+    buscar: Callable[[], Sequence[T]],
+    gravar: Callable[[Connection, Sequence[T]], ResultadoUpsert],
+) -> list[ResultadoColeta]:
+    """Ano antigo já coletado com sucesso é pulado; o recente é sempre recoletado."""
+    if not recente:
+        with engine.connect() as c:
+            if coletado(c, alvo):
+                return []
+    return [
+        executar_coleta(
+            engine,
+            fonte=nome_fonte,
+            alvo=alvo,
+            inicio=date(ano, 1, 1),
+            fim=date(ano, 12, 31),
+            buscar=buscar,
+            gravar=gravar,
+        )
+    ]

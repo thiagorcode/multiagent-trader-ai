@@ -7,6 +7,7 @@ o núcleo (calculo, carteira, agentes) depende só delas.
 from trader_ai.interfaces.dados import (
     AtivoUniverso,
     CodigoNegociacao,
+    ComposicaoCapital,
     Cotacao,
     EmpresaCadastro,
     ExpectativaAnual,
@@ -42,6 +43,7 @@ from trader_ai.interfaces.modelo_ia import ModeloIA, RespostaIA
 __all__ = [
     "AtivoUniverso",
     "CodigoNegociacao",
+    "ComposicaoCapital",
     "Cotacao",
     "EmpresaCadastro",
     "ErroFonte",
