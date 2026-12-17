@@ -16,7 +16,14 @@ Contas do plano padrão da CVM (ST_CONTA_FIXA = S, conferido no DFP 2025), plano
   (shoppings) ou ativo biológico (agro). Conta livre: o nome varia por empresa. Linhas líquidas
   "(aquisição) alienação" entram pelo saldo; "imobilizado e investimentos" entra inteira.
   Nenhuma conta reconhecida -> None (sem dado), nunca 0;
-- PL dos controladores: conta 2.0X "Patrimônio Líquido..." menos o filho "Não Controladores".
+- PL dos controladores: conta 2.0X "Patrimônio Líquido..." menos o filho "Não Controladores";
+- dividendos pagos (todos os planos, inclusive bancos): soma das saídas (valor < 0) em 6.03.XX que
+  falam de dividendos ou JCP, na mesma DFC do FCO. Fora: recebidos, os pagos a não controladores
+  (o valuation olha o acionista da controladora, como o lucro; linha mista "controladores e não
+  controladores" fica dentro, não dá para separar; "minoritários" = não controladores) e
+  "principal e dividendos sobre obrigações com investidores" (passivo, não provento). 0 = a DFC
+  detalha o financiamento e não tem a linha; None = sem DFC, sem a linha 6.03, ou 6.03 sem
+  nenhuma linha filha (Santander 2025: só o total, não é "não pagou").
 Lucro e PL são achados pela descrição porque o código muda entre os planos.
 Bancos (3.01 "Intermediação Financeira") e seguradoras (3.01 "Seguradoras") usam outro plano:
 EBIT, EBITDA, dívida, caixa, FCO e capex não têm o mesmo sentido e ficam None; o PL é achado
@@ -70,6 +77,7 @@ class Fundamentos:
     capex: Decimal | None = None  # positivo = dinheiro investido
     receita_seguros: Decimal | None = None  # plano geral: 3.01.XX de prêmios/receita de seguro
     arrendamento_pago: Decimal | None = None  # positivo; 0 = DFC sem linha de arrendamento
+    dividendos_pagos: Decimal | None = None  # positivo: dividendos + JCP pagos aos acionistas
     receita_servicos: Decimal | None = None  # banco
     despesas_administrativas: Decimal | None = None  # banco (pessoal + administrativas), seguradora
     despesas_seguros: Decimal | None = None  # seguradora: despesas da atividade seguradora
@@ -108,6 +116,14 @@ _ARRENDAMENTO = re.compile(r"arrend", re.IGNORECASE)
 _RECEITA_SEGUROS = re.compile(r"^(pr[êe]mios?|receitas? (de|com) seguros?)", re.IGNORECASE)
 _SETOR_SEGUROS = re.compile(r"seguradoras", re.IGNORECASE)
 _MONETARIA = re.compile(r"monet[áa]ri", re.IGNORECASE)
+# "Div / Juros s/ o Capital Próprio" (Itaú), "Dividendos/JCP", "JSCP"
+_DIVIDENDOS = re.compile(r"divid|\bdiv\b|capital pr[óo]prio|\bjs?cp\b", re.IGNORECASE)
+# "dívida" casa "divid" (DIRR3: "custos de estruturação da divida"); "a pagar" é provisão
+# (TEND3 ITR 2026: "Dividendos a Pagar"), não caixa pago
+_NAO_PROVENTO = re.compile(r"receb|principal e divid|\bd[íi]vidas?\b|a pagar", re.IGNORECASE)
+_SO_NAO_CONTROLADORES = re.compile(r"n[ãa]o[- ]controlador|minorit", re.IGNORECASE)
+# "controladores e não controladores": linha mista, fica (não dá para separar)
+_CONTROLADORES = re.compile(r"(?<!n[ãa]o[- ])controlador", re.IGNORECASE)
 
 
 def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
@@ -151,8 +167,16 @@ def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
     pl = _controladores(
         contas.values(), "BPP", "patrimônio líquido", _PL, _MINORITARIOS, menos=True
     )
+    dfc = "DFC_MI" if ("DFC_MI", "6.01") in contas else "DFC_MD"
     base = Fundamentos(
-        tipo, receita.valor, lucro, lucro_total, pl, pl_total, consolidado=bases.pop()
+        tipo,
+        receita.valor,
+        lucro,
+        lucro_total,
+        pl,
+        pl_total,
+        consolidado=bases.pop(),
+        dividendos_pagos=_dividendos_pagos([x for x in contas.values() if x.demonstrativo == dfc]),
     )
 
     if tipo is TipoPlano.BANCO:
@@ -188,7 +212,6 @@ def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
 
     ebit = obrigatoria("DRE", "3.05")
     depreciacao = valor("DVA", "7.04.01")
-    dfc = "DFC_MI" if ("DFC_MI", "6.01") in contas else "DFC_MD"
     fco = valor(dfc, "6.01")
     return replace(
         base,
@@ -255,6 +278,28 @@ def _despesa_financeira(linhas: Iterable[LinhaDemonstrativo]) -> Decimal | None:
         Decimal(0),
     )
     return -(total.valor - fora)
+
+
+def _dividendos_pagos(dfc: list[LinhaDemonstrativo]) -> Decimal | None:
+    # shortcut: só filhos diretos de 6.03; nenhum neto (6.03.x.y) fala de dividendos no banco
+    # (dez/2026, DFP 6 anos + ITR 2 anos). Somar netos quando o filho não casar se aparecer.
+    financiamento = [x for x in dfc if re.fullmatch(r"6\.03\.\d+", x.conta)]
+    total = next((x.valor for x in dfc if x.conta == "6.03"), None)
+    if total is None or (not financiamento and total):
+        return None
+    return -sum(
+        (
+            x.valor
+            for x in financiamento
+            if x.valor < 0
+            and _DIVIDENDOS.search(x.descricao)
+            and not _NAO_PROVENTO.search(x.descricao)
+            and not (
+                _SO_NAO_CONTROLADORES.search(x.descricao) and not _CONTROLADORES.search(x.descricao)
+            )
+        ),
+        Decimal(0),
+    )
 
 
 def _somar(a: Decimal | None, b: Decimal) -> Decimal | None:

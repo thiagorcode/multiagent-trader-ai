@@ -103,11 +103,32 @@ class Liquidez(Modelo):
     janela_dias: PositiveInt
 
 
+class EscalaAcoes(Modelo):
+    """Faixas da razão (quantidade teórica B3 / ações em circulação da CVM) que decidem a unidade
+    da composição do capital da CVM, publicada sem unidade (ações ou milhares)."""
+
+    # free float / circulação; o máximo passa de 1 para tolerar a defasagem entre o último ITR e
+    # a carteira do índice (ações emitidas depois)
+    razao_em_acoes_min: Decimal = Field(gt=0)
+    razao_em_acoes_max: Decimal = Field(gt=0)
+    razao_milhares_min: Decimal = Field(gt=0)  # a partir daqui, a CVM está em milhares (x1000)
+
+    @model_validator(mode="after")
+    def _faixas_em_ordem(self) -> Self:
+        if not self.razao_em_acoes_min < self.razao_em_acoes_max < self.razao_milhares_min:
+            raise ValueError(
+                "faixas fora de ordem: exige razao_em_acoes_min < razao_em_acoes_max"
+                " < razao_milhares_min"
+            )
+        return self
+
+
 class Universo(Modelo):
     base: tuple[str, ...] = Field(min_length=1)
     liquidez: Liquidez
     definicao_small_cap: str
     historico_minimo_listagem_anos: int = Field(ge=0)
+    escala_acoes: EscalaAcoes
 
 
 # ---------------------------------------------------------------- 4. pesos

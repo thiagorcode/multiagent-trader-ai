@@ -14,6 +14,7 @@ from trader_ai.banco.modelos import (
     BenchmarkDiario,
     CodigoNegociacaoCvm,
     Coleta,
+    ComposicaoCapitalCvm,
     ComposicaoIndice,
     Demonstrativo,
     EmpresaCvm,
@@ -25,6 +26,7 @@ from trader_ai.banco.modelos import (
 from trader_ai.interfaces import (
     AtivoUniverso,
     CodigoNegociacao,
+    ComposicaoCapital,
     Cotacao,
     EmpresaCadastro,
     ExpectativaAnual,
@@ -192,6 +194,30 @@ def gravar_demonstrativos(
         ],
         valores=["cd_cvm", "consolidado", "descricao", "valor", "versao"],
     )
+
+
+def gravar_composicao_capital(
+    conexao: Connection, itens: Sequence[ComposicaoCapital]
+) -> ResultadoUpsert:
+    valores = [
+        "versao",
+        "ordinarias",
+        "preferenciais",
+        "total",
+        "tesouraria_ordinarias",
+        "tesouraria_preferenciais",
+        "tesouraria_total",
+    ]
+    linhas = [
+        {
+            "cnpj": x.cnpj,
+            "data_referencia": x.data_referencia,
+            "fonte": x.fonte,
+            **{v: getattr(x, v) for v in valores},
+        }
+        for x in itens
+    ]
+    return _upsert(conexao, ComposicaoCapitalCvm.__table__, linhas, valores=valores)
 
 
 def _upsert(

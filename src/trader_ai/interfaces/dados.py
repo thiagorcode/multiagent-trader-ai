@@ -186,6 +186,37 @@ class LinhaDemonstrativo:
     fonte: str
 
 
+@dataclass(frozen=True, slots=True)
+class ComposicaoCapital:
+    """Quantidade de ações do capital integralizado e em tesouraria, por espécie, na data de
+    referência do DFP/ITR (arquivo composicao_capital da CVM), exatamente como publicada.
+
+    Atenção: o arquivo não traz unidade e cada empresa escolhe a sua. DFP 2025: Petrobras e WEG
+    em ações, Itaú e Vale em milhares de ações. Não use a quantidade crua como número de ações:
+    a escala sai de `calculo.acoes.acoes_em_circulacao` (comparação com a B3), aplicada na leitura.
+    A composição é por espécie (ON/PN), nunca por unit: o valor de mercado de quem negocia unit
+    (SANB11, TAEE11) é a soma de ações da espécie x preço da espécie (F3.2d).
+    """
+
+    cnpj: str
+    data_referencia: date
+    versao: int
+    ordinarias: int
+    preferenciais: int
+    total: int
+    tesouraria_ordinarias: int
+    tesouraria_preferenciais: int
+    tesouraria_total: int
+    fonte: str
+
+    @property
+    def em_circulacao(self) -> int | None:
+        """Total menos tesouraria; None se o total é 0 ou a tesouraria passa do total."""
+        if self.total <= 0 or self.tesouraria_total > self.total:
+            return None
+        return self.total - self.tesouraria_total
+
+
 class MetricaPrudencial(StrEnum):
     """Métricas prudenciais de um conglomerado no fim do trimestre (IF.data do Banco Central)."""
 

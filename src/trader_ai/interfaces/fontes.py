@@ -11,6 +11,7 @@ from typing import Protocol
 
 from trader_ai.interfaces.dados import (
     CodigoNegociacao,
+    ComposicaoCapital,
     Cotacao,
     EmpresaCadastro,
     ExpectativaAnual,
@@ -102,4 +103,8 @@ class FontePrudencial(Protocol):
 class FonteBalancos(Protocol):
     def demonstrativos(self, ano: int, trimestral: bool) -> Sequence[LinhaDemonstrativo]:
         """Demonstrativos do ano: DFP (anual) ou ITR (trimestral)."""
+        ...
+
+    def composicao_capital(self, ano: int, trimestral: bool) -> Sequence[ComposicaoCapital]:
+        """Ações (capital integralizado e tesouraria) de cada documento do ano, DFP ou ITR."""
         ...
