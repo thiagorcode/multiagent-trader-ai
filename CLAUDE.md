@@ -35,6 +35,10 @@ técnica, a sessão principal passa o texto pelo **`explicador`**. Ele destaca o
 reescreve para quem investe e conhece fundamentos básicos, mas não é do mercado. Ele não muda
 fatos nem opções; o que ele marcar em "⚠️ Conferir" a sessão principal resolve antes de enviar.
 
+**Comunicação com o usuário:** durante o desenvolvimento, sem mensagens de progresso. Escrever só
+quando houver decisão ou revisão para ele (agrupadas numa mensagem) ou ao entregar o resumo do que
+foi feito.
+
 ## Git (branches, commits e a trava da main)
 
 - **`develop`** é a branch de integração. Toda tarefa nasce dela: `git switch develop` e
