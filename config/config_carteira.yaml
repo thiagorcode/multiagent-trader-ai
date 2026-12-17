@@ -184,6 +184,13 @@ matriz_sensibilidade:
     Telecom:                 [-1,  1, -1,  0,  0,  0,  0,  0]
     Tecnologia:              [-2,  0,  0,  1,  0,  0,  0, -1]
     Aereas:                  [-1, -1, -2,  2,  0, -2,  0, -1]
+    # Setores novos com sensibilidade neutra (nota macro 5) até revisão — decisão do usuário 17/12
+    Consumo_Basico:          [ 0,  0,  0,  0,  0,  0,  0,  0]   # REVISAR
+    Servicos_Financeiros:    [ 0,  0,  0,  0,  0,  0,  0,  0]   # REVISAR
+    Holdings:                [ 0,  0,  0,  0,  0,  0,  0,  0]   # REVISAR
+    Turismo_Lazer:           [ 0,  0,  0,  0,  0,  0,  0,  0]   # REVISAR
+    Servicos:                [ 0,  0,  0,  0,  0,  0,  0,  0]   # REVISAR
+    Quimica:                 [ 0,  0,  0,  0,  0,  0,  0,  0]   # REVISAR
 
 # ---------------------------------------------------------------------
 # 11. NOTA SETORIAL DO MACRO (calculo/macro.py)

@@ -13,7 +13,7 @@ RUBRICAS = RAIZ / "config" / "rubricas_agentes.yaml"
 
 def test_validar_config_ok(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["validar-config", "--config", str(CONFIG), "--rubricas", str(RUBRICAS)]) == 0
-    assert "19 setores x 8 fatores" in capsys.readouterr().out
+    assert "25 setores x 8 fatores" in capsys.readouterr().out
 
 
 def test_validar_config_invalida(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

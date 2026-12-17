@@ -68,8 +68,16 @@ setor_por_ticker:                                  # REVISAR: todos
   INTB3: Tecnologia
   # Cosméticos com venda direta (CVM: farmacêutico)
   NATU3: Varejo
+  # Setores novos, sensibilidade neutra até revisão (decisão do usuário 17/12)
+  ABEV3: Consumo_Basico
+  B3SA3: Servicos_Financeiros
+  ITSA4: Holdings                                   # holding do Itaú
+  CVCB3: Turismo_Lazer
+  SMFT3: Turismo_Lazer
+  GGPS3: Servicos
+  QUAL3: Servicos                                   # administradora de benefícios, não seguradora (16/12)
+  UNIP6: Quimica
   # Sem setor de propósito: { setor: null, motivo: ... }
-  QUAL3: { setor: null, motivo: "corretora/administradora de benefícios: não é seguradora (decisão do usuário 16/12)" }
 
 cnpj_por_ticker:
   # Código de negociação digitado errado no FCA 2025 e 2026 (CNPJ e nome conferidos na mesma
