@@ -408,8 +408,9 @@ def test_dividendos_e_jcp_em_linhas_separadas_sem_nao_controladores() -> None:
         ("Dividendos pagos a acionistas não controladores", "-233000"),
         ("Dividendos ou juros sobre o capital próprio pagos aos acionistas controladores", "-7"),
         ("Pagamento de juros sobre empréstimos", "-9999"),  # juros de dívida: não é provento
+        ("Dividendos pagos a controladores e não controladores", "-1000"),  # mista: fica
         ("Captação de empréstimos", "5000"),
-    ) == Decimal(45205507)
+    ) == Decimal(45206507)
 
 
 def test_linha_unica_de_dividendos_e_jcp() -> None:

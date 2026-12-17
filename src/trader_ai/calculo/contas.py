@@ -117,7 +117,10 @@ _SETOR_SEGUROS = re.compile(r"seguradoras", re.IGNORECASE)
 _MONETARIA = re.compile(r"monet[áa]ri", re.IGNORECASE)
 # "Div / Juros s/ o Capital Próprio" (Itaú), "Dividendos/JCP", "JSCP"
 _DIVIDENDOS = re.compile(r"divid|\bdiv\b|capital pr[óo]prio|\bjs?cp\b", re.IGNORECASE)
-_NAO_PROVENTO = re.compile(r"receb|n[ãa]o[- ]controlador|principal e divid", re.IGNORECASE)
+_NAO_PROVENTO = re.compile(r"receb|principal e divid", re.IGNORECASE)
+_SO_NAO_CONTROLADORES = re.compile(r"n[ãa]o[- ]controlador", re.IGNORECASE)
+# "controladores e não controladores": linha mista, fica (não dá para separar)
+_CONTROLADORES = re.compile(r"(?<!n[ãa]o[- ])controlador", re.IGNORECASE)
 
 
 def mapear(linhas: Iterable[LinhaDemonstrativo]) -> Fundamentos:
@@ -286,6 +289,9 @@ def _dividendos_pagos(dfc: list[LinhaDemonstrativo]) -> Decimal | None:
             if x.valor < 0
             and _DIVIDENDOS.search(x.descricao)
             and not _NAO_PROVENTO.search(x.descricao)
+            and not (
+                _SO_NAO_CONTROLADORES.search(x.descricao) and not _CONTROLADORES.search(x.descricao)
+            )
         ),
         Decimal(0),
     )
