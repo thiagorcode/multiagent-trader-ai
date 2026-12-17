@@ -122,6 +122,10 @@ def _criterio_faltando(d: Dados) -> None:
     del d["pesos"]["small_cap"]["comportamental"]
 
 
+def _escala_acoes_sobreposta(d: Dados) -> None:
+    d["universo"]["escala_acoes"]["razao_milhares_min"] = 1.0  # < razao_em_acoes_max
+
+
 CASOS_CONFIG: list[tuple[str, Callable[[Dados], None], str]] = [
     ("pesos não somam 1", _pesos_nao_somam_um, "soma 1.05"),
     ("min maior que max", _min_maior_que_max, "min (16) maior que max (15)"),
@@ -136,6 +140,7 @@ CASOS_CONFIG: list[tuple[str, Callable[[Dados], None], str]] = [
     ("coluna da matriz sem escala", _coluna_sem_escala, "faltam ['risco_fiscal']"),
     ("fator sem coluna na matriz", _fator_a_mais, "sobram ['fed_funds']"),
     ("k do macro zero", _k_zero, "greater than 0"),
+    ("faixas da escala de ações sobrepostas", _escala_acoes_sobreposta, "faixas fora de ordem"),
 ]
 
 

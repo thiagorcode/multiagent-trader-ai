@@ -47,6 +47,13 @@ universo:
     janela_dias: 63
   definicao_small_cap: "Ativo pertencente ao índice SMLL da B3"
   historico_minimo_listagem_anos: 3  # evita IPOs sem histórico
+  # A composição do capital da CVM não tem unidade: cada empresa publica em ações ou em milhares.
+  # Razão = quantidade teórica da B3 (free float) / ações em circulação da CVM. Dez/2026: 99
+  # empresas do universo até 1,05 (em ações), 1 em 1,175 (PRNR3) e 38 a partir de 47 (milhares).
+  escala_acoes:
+    razao_em_acoes_min: 0.05  # REVISAR: free float mínimo plausível (5%)
+    razao_em_acoes_max: 1.2   # REVISAR: >1 tolera ações emitidas depois do último ITR (PRNR3 1,175)
+    razao_milhares_min: 20    # REVISAR: units distorcem a razão até ~3x; o vão real é 1,2 a 47
 
 # ---------------------------------------------------------------------
 # 4. PESOS DOS CRITÉRIOS (somam 1.0)

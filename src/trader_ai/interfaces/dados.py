@@ -191,8 +191,10 @@ class ComposicaoCapital:
     referência do DFP/ITR (arquivo composicao_capital da CVM), exatamente como publicada.
 
     Atenção: o arquivo não traz unidade e cada empresa escolhe a sua. DFP 2025: Petrobras e WEG
-    em ações, Itaú e Vale em milhares de ações. Não use a quantidade crua como número de ações sem
-    resolver a escala (pendente de decisão, F3.2b).
+    em ações, Itaú e Vale em milhares de ações. Não use a quantidade crua como número de ações:
+    a escala sai de `calculo.acoes.acoes_em_circulacao` (comparação com a B3), aplicada na leitura.
+    A composição é por espécie (ON/PN), nunca por unit: o valor de mercado de quem negocia unit
+    (SANB11, TAEE11) é a soma de ações da espécie x preço da espécie (F3.2d).
     """
 
     cnpj: str
