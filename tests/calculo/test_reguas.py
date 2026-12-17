@@ -90,7 +90,7 @@ def test_regua_ambigua_falha_alto(faixas: Faixas, erro: str) -> None:
 
 
 def test_todas_as_reguas_do_yaml_sao_validas() -> None:
-    assert validar_reguas(carregar_rubricas()) == 9  # 7 do fundamentalista + 2 do valuation
+    assert validar_reguas(carregar_rubricas()) == 11  # 7 do fundamentalista + 4 do valuation
 
 
 def test_regua_com_buraco_no_yaml_falha_com_o_nome(tmp_path: Path) -> None:
@@ -154,6 +154,21 @@ def _regua(caminho: str) -> Faixas:
         ("valuation.multiplo_vs_historico.faixas", "40", 7),
         ("valuation.multiplo_vs_historico.faixas", "60", 5),
         ("valuation.multiplo_vs_historico.faixas", "80", 3),
+        # pares: múltiplo / mediana - 1 (negativo = desconto); borda entre "a-b" = nota maior
+        ("valuation.multiplo_vs_pares.faixas", "-0.30", 9),
+        ("valuation.multiplo_vs_pares.faixas", "-0.2999", 7),
+        ("valuation.multiplo_vs_pares.faixas", "-0.10", 7),
+        ("valuation.multiplo_vs_pares.faixas", "0", 5),
+        ("valuation.multiplo_vs_pares.faixas", "0.10", 5),
+        ("valuation.multiplo_vs_pares.faixas", "0.1001", 3),
+        ("valuation.multiplo_vs_pares.faixas", "0.30", 3),
+        ("valuation.multiplo_vs_pares.faixas", "0.3001", 1),
+        # rendimento: earnings yield - NTN-B real
+        ("valuation.rendimento_vs_renda_fixa.faixas", "0.05", 8),
+        ("valuation.rendimento_vs_renda_fixa.faixas", "0.0499", 5),
+        ("valuation.rendimento_vs_renda_fixa.faixas", "0.02", 5),
+        ("valuation.rendimento_vs_renda_fixa.faixas", "0.0199", 2),
+        ("valuation.rendimento_vs_renda_fixa.faixas", "-0.10", 2),
     ],
 )
 def test_bordas_de_todas_as_reguas_reais(caminho: str, valor: str, nota: int) -> None:
