@@ -72,7 +72,7 @@ class FonteCvmBalancos:
 def ler_composicao(doc: str, ano: int, conteudo: bytes) -> list[ComposicaoCapital]:
     nome = f"{doc}_cia_aberta_composicao_capital_{ano}.csv"
     vistas: dict[tuple[str, date], ComposicaoCapital] = {}
-    conflitantes: set[tuple[str, date]] = set()
+    descartadas: dict[tuple[str, date], str] = {}  # documento -> motivo
     try:
         with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
             if nome not in z.namelist():
@@ -90,24 +90,28 @@ def ler_composicao(doc: str, ano: int, conteudo: bytes) -> list[ComposicaoCapita
                             cnpj=x["CNPJ_CIA"],
                             data_referencia=date.fromisoformat(x["DT_REFER"]),
                             versao=int(x["VERSAO"]),
-                            ordinarias=_quantidade(x["QT_ACAO_ORDIN_CAP_INTEGR"]),
-                            preferenciais=_quantidade(x["QT_ACAO_PREF_CAP_INTEGR"]),
-                            total=_quantidade(x["QT_ACAO_TOTAL_CAP_INTEGR"]),
-                            tesouraria_ordinarias=_quantidade(x["QT_ACAO_ORDIN_TESOURO"]),
-                            tesouraria_preferenciais=_quantidade(x["QT_ACAO_PREF_TESOURO"]),
-                            tesouraria_total=_quantidade(x["QT_ACAO_TOTAL_TESOURO"]),
+                            ordinarias=int(x["QT_ACAO_ORDIN_CAP_INTEGR"]),
+                            preferenciais=int(x["QT_ACAO_PREF_CAP_INTEGR"]),
+                            total=int(x["QT_ACAO_TOTAL_CAP_INTEGR"]),
+                            tesouraria_ordinarias=int(x["QT_ACAO_ORDIN_TESOURO"]),
+                            tesouraria_preferenciais=int(x["QT_ACAO_PREF_TESOURO"]),
+                            tesouraria_total=int(x["QT_ACAO_TOTAL_TESOURO"]),
                             fonte=f"cvm:{doc}_{ano}",
                         )
                     except (KeyError, TypeError, ValueError) as e:
                         raise ErroFonte(f"{nome}, linha {numero}: inválida ({e!r})") from e
                     chave = (item.cnpj, item.data_referencia)
-                    if vistas.setdefault(chave, item) != item:
-                        conflitantes.add(chave)
+                    # Dado errado de uma empresa tira só o documento dela, não o ano inteiro
+                    # (Bradesco, DFP 2022: tesouraria publicada negativa).
+                    if any(int(x[c]) < 0 for c in COLUNAS_CAPITAL if c.startswith("QT_")):
+                        descartadas[chave] = "quantidade negativa"
+                    elif vistas.setdefault(chave, item) != item:
+                        descartadas[chave] = "linhas conflitantes"
     except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, csv.Error) as e:
         raise ErroFonte(f"{doc.upper()} {ano}: arquivo inválido ({e})") from e
-    for cnpj, data in sorted(conflitantes):
-        log.warning("CVM: composição do capital de %s em %s conflitante, ignorada", cnpj, data)
-    return [v for k, v in vistas.items() if k not in conflitantes]
+    for (cnpj, data), motivo in sorted(descartadas.items()):
+        log.warning("CVM: composição do capital de %s em %s ignorada: %s", cnpj, data, motivo)
+    return [v for k, v in vistas.items() if k not in descartadas]
 
 
 def ler_zip(doc: str, ano: int, conteudo: bytes) -> list[LinhaDemonstrativo]:
@@ -139,13 +143,6 @@ def ler_zip(doc: str, ano: int, conteudo: bytes) -> list[LinhaDemonstrativo]:
     except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, csv.Error) as e:
         raise ErroFonte(f"{doc.upper()} {ano}: arquivo inválido ({e})") from e
     return sem_duplicatas(linhas)
-
-
-def _quantidade(texto: str) -> int:
-    n = int(texto)
-    if n < 0:
-        raise ValueError(f"quantidade negativa {n}")
-    return n
 
 
 def ler_csv(

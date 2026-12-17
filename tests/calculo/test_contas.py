@@ -403,18 +403,18 @@ def _financiamento(*filhos: tuple[str, str]) -> Decimal | None:
 def test_dividendos_e_jcp_em_linhas_separadas_sem_nao_controladores() -> None:
     # Petrobras / BB 2025 (R$ mil): a linha dos não controladores fica de fora
     assert _financiamento(
-        ("Dividendos pagos a acionistas da Petrobras", "-100305000"),
+        ("Dividendos pagos a acionistas da Petrobras", "-45205000"),
         ("Juros sobre o capital próprio pagos", "-500"),
-        ("Dividendos pagos a acionistas não controladores", "-387000"),
+        ("Dividendos pagos a acionistas não controladores", "-233000"),
         ("Dividendos ou juros sobre o capital próprio pagos aos acionistas controladores", "-7"),
         ("Pagamento de juros sobre empréstimos", "-9999"),  # juros de dívida: não é provento
         ("Captação de empréstimos", "5000"),
-    ) == Decimal(100305507)
+    ) == Decimal(45205507)
 
 
 def test_linha_unica_de_dividendos_e_jcp() -> None:
-    assert _financiamento(("Pgto de Dividendos/Juros s/ Capital Próprio", "-2934611")) == Decimal(
-        2934611
+    assert _financiamento(("Pgto de Dividendos/Juros s/ Capital Próprio", "-5384769")) == Decimal(
+        5384769
     )  # WEG 2025
     assert _financiamento(("Dividendos e JSCP pagos", "-3")) == Decimal(3)
 
@@ -456,9 +456,9 @@ def test_banco_tambem_tem_dividendos_pagos() -> None:
                 "DFC_MI",
                 "6.03.07",
                 "Dividendos / Juros sobre o Capital Próprio Pagos a Acionistas não Controladores",
-                "-589",
+                "-633",
             ),
-            _l("DFC_MI", "6.03.08", "Dividendos / Juros sobre o Capital Próprio Pagos", "-21314"),
+            _l("DFC_MI", "6.03.08", "Dividendos / Juros sobre o Capital Próprio Pagos", "-48299"),
         ]
     )
-    assert (f.tipo, f.dividendos_pagos) == (TipoPlano.BANCO, Decimal(21314))  # Itaú 2025
+    assert (f.tipo, f.dividendos_pagos) == (TipoPlano.BANCO, Decimal(48299))  # Itaú 2025

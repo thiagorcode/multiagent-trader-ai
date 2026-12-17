@@ -255,22 +255,21 @@ def test_composicao_do_capital_como_publicada() -> None:
     assert petro.em_circulacao == 12888732761
 
 
-def test_composicao_conflitante_tira_so_o_documento() -> None:
+def test_composicao_conflitante_ou_negativa_tira_so_o_documento() -> None:
     outra = VOTORANTIM.replace("3395210052;0;0;0", "3395210052;1;0;1")
-    r = ler_composicao("itr", 2025, _zip("itr", capital=[PETRO_CAPITAL, VOTORANTIM, outra]))
+    # Bradesco, DFP 2022 (real): tesouraria publicada negativa
+    bradesco = (
+        "60.746.948/0001-12;2025-12-31;1;BRADESCO;5338394;5320094;10658488;-8089;-8229;-16318"
+    )
+    r = ler_composicao(
+        "itr", 2025, _zip("itr", capital=[PETRO_CAPITAL, VOTORANTIM, outra, bradesco])
+    )
     assert [x.cnpj for x in r] == [PETRO]
 
 
-@pytest.mark.parametrize(
-    ("linha", "erro"),
-    [
-        (PETRO_CAPITAL.replace("12888732761", "1,2"), "linha 2: inválida"),
-        (PETRO_CAPITAL.replace(";0;0;0", ";-1;0;0"), "quantidade negativa"),
-    ],
-)
-def test_composicao_invalida_e_erro_da_fonte(linha: str, erro: str) -> None:
-    with pytest.raises(ErroFonte, match=erro):
-        ler_composicao("dfp", 2025, _zip(capital=[linha]))
+def test_composicao_fora_do_formato_e_erro_da_fonte() -> None:
+    with pytest.raises(ErroFonte, match="linha 2: inválida"):
+        ler_composicao("dfp", 2025, _zip(capital=[PETRO_CAPITAL.replace("12888732761", "1,2")]))
 
 
 def test_composicao_sem_coluna_e_erro() -> None:
