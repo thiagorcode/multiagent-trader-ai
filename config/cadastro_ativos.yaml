@@ -19,15 +19,14 @@
 #   3. setor_cvm[X] quando SETOR_ATIV = "Emp. Adm. Part. - X" (holding do setor X)
 #   Sem nenhum: o ativo fica no universo com setor vazio e o motivo (nada é inventado).
 #
-# Fora do mapa de propósito (sem setor equivalente na matriz; aparecem como "sem setor"):
-#   Bebidas e Fumo (ABEV3), Brinquedos e Lazer (SMFT3), Hospedagem e Turismo (CVCB3),
-#   Petroquímicos e Borracha (UNIP6), Bolsas de Valores (B3SA3),
-#   Emp. Adm. Part. - Intermediação Financeira (ITSA4), Emp. Adm. Part. - Sem Setor Principal (GGPS3).
+# Setores CVM sem equivalente na matriz (Bebidas e Fumo, Brinquedos e Lazer, Hospedagem e Turismo,
+# Petroquímicos e Borracha, Bolsas de Valores, holdings) são mapeados por ticker em setor_por_ticker,
+# em setores neutros (decisão 17/12). Empresa nova nesses setores CVM fica sem setor até ser mapeada.
 versao: 1
 
 setor_cvm:
   "Bancos": Bancos
-  "Seguradoras e Corretoras": Seguradoras          # QUAL3 (corretora) tem override sem setor
+  "Seguradoras e Corretoras": Seguradoras          # QUAL3 (administradora de benefícios): override Servicos
   "Petróleo e Gás": Petroleo_Gas
   "Extração Mineral": Mineracao
   "Metalurgia e Siderurgia": Siderurgia
@@ -68,8 +67,19 @@ setor_por_ticker:                                  # REVISAR: todos
   INTB3: Tecnologia
   # Cosméticos com venda direta (CVM: farmacêutico)
   NATU3: Varejo
+  # Setores novos, sensibilidade neutra até revisão (decisão do usuário 17/12)
+  ABEV3: Consumo_Basico
+  B3SA3: Servicos_Financeiros
+  # Holdings (regra do usuário 17/12): setor da participação com mais exposição; só fica em
+  # Holdings quando for muito diversificada.
+  ITSA4: Bancos                                     # Itaúsa: maior parte do valor é o Itaú
+  CSAN3: Holdings                                   # Cosan: Rumo, Raízen, Compass, Moove, Radar (diversificada)
+  CVCB3: Turismo_Lazer
+  SMFT3: Turismo_Lazer
+  GGPS3: Servicos
+  QUAL3: Servicos                                   # administradora de benefícios, não seguradora (16/12)
+  UNIP6: Quimica
   # Sem setor de propósito: { setor: null, motivo: ... }
-  QUAL3: { setor: null, motivo: "corretora/administradora de benefícios: não é seguradora (decisão do usuário 16/12)" }
 
 cnpj_por_ticker:
   # Código de negociação digitado errado no FCA 2025 e 2026 (CNPJ e nome conferidos na mesma

@@ -17,8 +17,7 @@ def test_arquivo_versionado_e_valido() -> None:
     assert cadastro.setor_cvm["Bancos"] == "Bancos"
     assert cadastro.cnpj_por_ticker["CSNA3"].cnpj == "33.042.730/0001-04"
     assert cadastro.cnpj_por_ticker["MBRF3"].inicio_listagem == date(2007, 6, 29)
-    qual = cadastro.setor_por_ticker["QUAL3"]
-    assert not isinstance(qual, str) and qual.setor is None and "não é seguradora" in qual.motivo
+    assert cadastro.setor_por_ticker["QUAL3"] == "Servicos"  # setor neutro (decisão 17/12)
 
 
 def _copia_com(tmp_path: Path, antes: str, depois: str) -> Path:
