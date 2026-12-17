@@ -2,7 +2,7 @@
 
 Cenário base (não financeira, 6 DFPs iguais de 2020 a 2025, 100 ações, preço 10):
 - k = (1 + 5% NTN-B + 5% prêmio) x (1 + 0% IPCA) - 1 = 10%; g = 0%; receita constante -> CAGR 0.
-- caixa base = FCO 250 - (EBITDA 250 - EBIT 200) - arrendamento 50 = 150; com crescimento 0 o
+- caixa base = FCO 200 - (EBITDA 250 - EBIT 200) = 150 (sem minoritários); com crescimento 0 o
   DCF ao acionista vale 150 / 10% = 1500 (sem mexer em dívida e caixa); preço justo 15;
   margem 50% -> 10.
 - P/L atual = 1000 / 100 = 10; histórico: 8 meses a P/L 8 e 32 a P/L 12 -> percentil 20 -> 9.
@@ -42,15 +42,17 @@ def _ano(**mudancas: Any) -> Fundamentos:
         "ebitda": D(250),
         "divida_bruta": D(600),
         "caixa": D(100),
-        "fco": D(250),
-        "arrendamento_pago": D(50),
+        "fco": D(200),
+        "arrendamento_pago": D(50),  # não entra no caixa base (a depreciação já cobre o aluguel)
     }
     base.update(mudancas)
     receita = base.pop("receita", D(1000))
     lucro = base.pop("lucro", D(100))
     pl = base.pop("pl", D(900))
+    lucro_total = base.pop("lucro_total", lucro)
+    pl_total = base.pop("pl_total", pl)
     tipo = base.pop("tipo", TipoPlano.GERAL)
-    return Fundamentos(tipo, receita, lucro, lucro, pl, pl, True, **base)
+    return Fundamentos(tipo, receita, lucro, lucro_total, pl, pl_total, True, **base)
 
 
 def _meses(precos: list[int]) -> list[tuple[date, Decimal]]:
@@ -130,7 +132,7 @@ def test_dois_subcriterios_faltando_fica_sem_nota() -> None:
 
 
 def test_so_o_dcf_faltando_ja_deixa_sem_nota() -> None:
-    n = _nota(_entrada([_ano() for _ in range(5)]))  # 5 DFPs: sem CAGR de 5 anos
+    n = _nota(_entrada(ipca_longo=None))  # sem IPCA longo: sem taxa (o rendimento só usa NTN-B)
     assert _sub(n, "margem_seguranca_dcf").situacao is Situacao.SEM_DADO
     assert n.fracao_com_dado == D("0.65")
     assert n.nota is None
@@ -146,7 +148,7 @@ def test_taxa_de_desconto_compoe_juro_real_premio_e_ipca() -> None:
 def test_dcf_com_caixa_de_manutencao() -> None:
     s = _sub(_nota(_entrada()), "margem_seguranca_dcf")
     assert s.valores["caixa_base_3a"] == 150
-    assert s.valores["anos_sem_arrendamento_3a"] == 0
+    assert s.valores["fracao_controladores"] == 1
     assert s.valores["crescimento_anos_1_5"] == 0
     assert abs(s.valores["valor_acionista"] - 1500) < EPS  # type: ignore[operator]
     assert abs(s.valores["preco_justo"] - 15) < EPS  # type: ignore[operator]
@@ -154,7 +156,7 @@ def test_dcf_com_caixa_de_manutencao() -> None:
 
 
 def test_dcf_cai_para_o_lucro_quando_o_caixa_e_negativo() -> None:
-    # FCO 40 - depreciação 50 - arrendamento 50 = -60 -> lucro médio 100 -> 1000 -> 10; margem 0
+    # FCO 40 - depreciação 50 = -10 -> lucro médio 100 -> 1000 -> 10; margem 0
     serie = [_ano(fco=D(40)) for _ in range(6)]
     s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")
     assert s.valores["lucro_medio_3a"] == 100
@@ -162,13 +164,39 @@ def test_dcf_cai_para_o_lucro_quando_o_caixa_e_negativo() -> None:
     assert s.nota == 5
 
 
-def test_arrendamento_sem_dado_conta_zero_e_fica_registrado() -> None:
-    # caixa base 200 -> 2000 / 100 = 20
+def test_arrendamento_pago_nao_muda_o_caixa_base() -> None:
     serie = [_ano(arrendamento_pago=None) for _ in range(6)]
     s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")
-    assert s.valores["caixa_base_3a"] == 200
-    assert s.valores["anos_sem_arrendamento_3a"] == 3
-    assert abs(s.valores["preco_justo"] - 20) < EPS  # type: ignore[operator]
+    assert s.valores["caixa_base_3a"] == 150
+
+
+def test_minoritarios_80_por_cento_reduzem_o_caixa_base() -> None:
+    # lucro 100 de 500 consolidados: fração 20%; caixa base 150 x 0,2 = 30 -> 300 / 100 = 3
+    serie = [_ano(lucro_total=D(500)) for _ in range(6)]
+    s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")
+    assert s.valores["caixa_base_consolidado_3a"] == 150
+    assert s.valores["fracao_controladores"] == D("0.2")
+    assert s.valores["caixa_base_3a"] == 30
+    assert abs(s.valores["preco_justo"] - 3) < EPS  # type: ignore[operator]
+    assert s.nota == 1  # margem -70%
+
+
+def test_fracao_usa_so_anos_com_lucro_total_positivo() -> None:
+    # anos válidos: 100/500 = 0,2 e 100/200 = 0,5 -> média 0,35; o de lucro total -50 fica fora
+    serie = [_ano() for _ in range(3)] + [
+        _ano(lucro_total=D(500)),
+        _ano(lucro_total=D(-50)),
+        _ano(lucro_total=D(200)),
+    ]
+    s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")
+    assert s.valores["fracao_controladores"] == D("0.35")
+
+
+def test_sem_ano_com_lucro_total_positivo_fica_sem_dado() -> None:
+    serie = [_ano(lucro_total=D(-50)) for _ in range(6)]
+    s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")
+    assert s.situacao is Situacao.SEM_DADO
+    assert s.motivo is not None and "fração dos controladores" in s.motivo
 
 
 def test_dcf_sem_dado_com_caixa_e_lucro_negativos() -> None:
@@ -192,10 +220,36 @@ def test_dcf_crescimento_limitado_ao_teto() -> None:
     assert abs(s.valores["valor_acionista"] - firma) < EPS  # type: ignore[operator]
 
 
-def test_dcf_sem_seis_dfps_fica_sem_dado() -> None:
-    s = _sub(_nota(_entrada([_ano() for _ in range(5)])), "margem_seguranca_dcf")
-    assert s.situacao is Situacao.SEM_DADO
-    assert s.motivo is not None and "CAGR" in s.motivo
+def test_dcf_sem_seis_dfps_usa_o_piso_com_alerta() -> None:
+    n = _nota(_entrada([_ano() for _ in range(5)]))
+    s = _sub(n, "margem_seguranca_dcf")
+    assert s.valores["crescimento_sem_historico"] == 1
+    assert s.valores["crescimento_anos_1_5"] == 0
+    assert abs(s.valores["preco_justo"] - 15) < EPS  # type: ignore[operator]
+    assert any(a.startswith("crescimento_sem_historico") for a in n.alertas)
+
+
+# k = (1 + 7,22% + 5%) x 1,04 - 1 = 16,7088%; g = 4% (valores reais de dez/2026)
+REAIS = {"juro_real_ntnb": D("0.0722"), "ipca_longo": D("0.04")}
+
+
+@pytest.mark.parametrize(
+    ("crescimento", "multiplo"),
+    [("0", "7.0"), ("0.04", "8.18"), ("0.08", "9.54"), ("0.20", "12.39")],  # 20% -> teto 15%
+)
+def test_multiplo_preco_justo_sobre_caixa_com_taxas_reais(crescimento: str, multiplo: str) -> None:
+    serie = [_ano(receita=D(1000) * (1 + D(crescimento)) ** i) for i in range(6)]
+    s = _sub(_nota(_entrada(serie, **REAIS)), "margem_seguranca_dcf")
+    caixa = s.valores["caixa_base_3a"]
+    assert caixa == 150
+    assert abs(s.valores["valor_acionista"] / caixa - D(multiplo)) < D("0.01")  # type: ignore[operator]
+
+
+@pytest.mark.parametrize(("lucro", "p_vp"), [(150, "0.87"), (200, "1.26"), (220, "1.42")])
+def test_gordon_com_taxas_reais(lucro: int, p_vp: str) -> None:
+    serie = [_ano(tipo=TipoPlano.BANCO, lucro=D(lucro), pl=D(1000)) for _ in range(6)]
+    s = _sub(_nota(_entrada(serie, **REAIS), GrupoRubrica.BANCO), "margem_seguranca_dcf")
+    assert abs(s.valores["p_vp_justo"] - D(p_vp)) < D("0.01")  # type: ignore[operator]
 
 
 def test_taxa_menor_ou_igual_ao_crescimento_fica_sem_dado_com_motivo() -> None:
@@ -274,6 +328,11 @@ def test_lucro_negativo_usa_ev_ebitda() -> None:
     s = _sub(_nota(_entrada(serie)), "multiplo_vs_historico")
     assert s.valores["ev_ebitda"] == 6
     assert "p_l" not in s.valores
+
+
+def test_ev_inclui_pl_dos_nao_controladores() -> None:
+    # EV = 1000 + 600 - 100 + (1400 - 900) = 2000; EBITDA 250 -> 8
+    assert multiplos(D(1000), _ano(pl_total=D(1400))).ev_ebitda == 8
 
 
 def test_ev_negativo_nao_tem_ev_ebitda() -> None:

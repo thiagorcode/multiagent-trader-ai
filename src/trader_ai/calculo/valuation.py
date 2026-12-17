@@ -8,12 +8,19 @@ ajusta premissas e nota. Situações, renormalização e alertas iguais aos do F
    Taxa de desconto nominal k = (1 + juro real NTN-B + prêmio de risco) x (1 + IPCA longo) - 1:
    juro real + prêmio dá o retorno real exigido da ação; compor com o IPCA esperado o torna
    nominal, na mesma moeda dos fluxos (receita e caixa nominais). Perpetuidade g = IPCA longo
-   (crescimento real zero). k <= g: sem_dado com alerta (a perpetuidade não converge).
-   - Não financeiras (DCF ao acionista): caixa base = média 3 anos de FCO - depreciação
-     (EBITDA - EBIT; capex de manutenção ~ depreciação) - arrendamento pago (IFRS 16 joga o
-     aluguel para o financiamento, fora do FCO; sem dado conta 0 e vai para `valores`); se <= 0
-     ou sem dado, lucro médio 3 anos; se ainda <= 0, sem_dado. Anos 1-5 crescem pelo CAGR
-     nominal da receita em 5 anos, limitado às premissas; depois, perpetuidade. FCO e lucro já
+   (crescimento real zero). k <= g: sem_dado com o motivo (a perpetuidade não converge).
+   - Não financeiras (DCF ao acionista): caixa base = média 3 anos de FCO - depreciação total
+     (EBITDA - EBIT; capex de manutenção ~ depreciação). Com IFRS 16 o aluguel sai do FCO (vai
+     para o financiamento), mas a depreciação do direito de uso entra na depreciação total e faz
+     o papel do aluguel: subtrair também o arrendamento pago contaria o aluguel duas vezes.
+     O FCO é consolidado: o caixa base é multiplicado pela fração dos controladores (média 3a de
+     lucro / lucro total, só nos anos com lucro total > 0; nenhum ano válido -> sem_dado).
+     Caixa base <= 0 ou sem dado -> lucro médio 3 anos (já dos controladores); se ainda <= 0,
+     sem_dado. Anos 1-5 crescem pelo CAGR nominal da receita em 5 anos, limitado às premissas;
+     sem CAGR (< 6 DFPs ou receita <= 0), o piso (`crescimento_minimo`) com alerta
+     "crescimento_sem_historico"; depois, perpetuidade.
+     shortcut: crescer até 15% a.a. com caixa de manutenção supõe que não há investimento de
+     expansão nem capital de giro; a IA ajusta isso por cenário na F4. FCO e lucro já
      vêm depois dos juros (fluxo ao acionista), descontados pelo custo do capital próprio k:
      preço justo = valor presente / ações, sem subtrair dívida nem somar caixa.
      shortcut: empresa que classifica juros pagos no financiamento (opção do CPC 03) tem o caixa
@@ -23,7 +30,8 @@ ajusta premissas e nota. Situações, renormalização e alertas iguais aos do F
    Gordon com ROE <= g (preço justo <= 0) é sem_dado, não nota 1.
 2. multiplo_vs_historico: percentil (0-100, mid-rank) do múltiplo atual entre os múltiplos de fim
    de mês dos 5 anos de `valor_mercado_mensal`.
-3. multiplo_vs_pares: múltiplo / mediana dos pares - 1 (negativo = desconto).
+3. multiplo_vs_pares: múltiplo / mediana dos pares - 1 (negativo = desconto). O "ajustado pela
+   nota fundamentalista" da rubrica não é calculado aqui: fica para a IA na F4 (ajuste ±2).
 4. rendimento_vs_renda_fixa: earnings yield (lucro / valor de mercado) - juro real da NTN-B. O
    dividend yield vai em `valores`, sem entrar na nota.
 
@@ -119,9 +127,14 @@ class EntradaValuation:
 
 
 def multiplos(vm: Decimal, f: Fundamentos) -> Multiplos:
-    """P/L, EV/EBITDA e P/VP com o valor de mercado `vm` e o DFP `f` (EV = vm + dívida
-    líquida)."""
-    ev = None if f.divida_bruta is None or f.caixa is None else vm + f.divida_bruta - f.caixa
+    """P/L, EV/EBITDA e P/VP com o valor de mercado `vm` e o DFP `f`. EV = vm + dívida líquida +
+    PL dos não controladores: o EBITDA é consolidado, então o EV também precisa ser."""
+    minoritarios = f.patrimonio_liquido_total - f.patrimonio_liquido
+    ev = (
+        None
+        if f.divida_bruta is None or f.caixa is None
+        else vm + f.divida_bruta - f.caixa + minoritarios
+    )
     return Multiplos(
         p_l=vm / f.lucro if f.lucro > 0 else None,
         # EV <= 0 (caixa maior que valor de mercado + dívida): múltiplo sem sentido
@@ -163,11 +176,17 @@ def taxa_desconto(juro_real: Decimal, premio: Decimal, ipca: Decimal) -> Decimal
 def _caixa_manutencao(f: Fundamentos) -> Decimal | None:
     if f.fco is None or f.ebitda is None or f.ebit is None:
         return None
-    return f.fco - (f.ebitda - f.ebit) - (f.arrendamento_pago or 0)
+    return f.fco - (f.ebitda - f.ebit)
 
 
 def _lucro(f: Fundamentos) -> Decimal:
     return f.lucro
+
+
+def fracao_controladores(serie: Sequence[Fundamentos]) -> Decimal | None:
+    """Média de lucro / lucro total nos últimos 3 anos com lucro total > 0 (None se nenhum)."""
+    fracoes = [f.lucro / f.lucro_total for f in serie[-ANOS_MEDIA:] if f.lucro_total > 0]
+    return sum(fracoes, Decimal(0)) / len(fracoes) if fracoes else None
 
 
 def preco_justo(e: EntradaValuation, grupo: GrupoRubrica, p: PremissasValuation) -> Resultado:
@@ -193,18 +212,19 @@ def preco_justo(e: EntradaValuation, grupo: GrupoRubrica, p: PremissasValuation)
     cagr = cagr_real(e.serie, lambda f: f.receita, ANOS_CRESCIMENTO, Decimal(0))  # IPCA 0: nominal
     info["cagr_receita_5a"] = cagr
     if cagr is None:
-        return None, info, "sem CAGR da receita em 5 anos (faltam DFPs ou receita <= 0)"
-    crescimento = min(
-        max(cagr, Decimal(str(p.crescimento_minimo))), Decimal(str(p.crescimento_maximo))
-    )
+        info["crescimento_sem_historico"] = Decimal(1)
+    piso = Decimal(str(p.crescimento_minimo))
+    crescimento = min(max(piso if cagr is None else cagr, piso), Decimal(str(p.crescimento_maximo)))
     info["crescimento_anos_1_5"] = crescimento
     base = media(e.serie, _caixa_manutencao, ANOS_MEDIA)
-    info["caixa_base_3a"] = base
-    info["anos_sem_arrendamento_3a"] = Decimal(
-        sum(1 for f in e.serie[-ANOS_MEDIA:] if f.arrendamento_pago is None)
-    )
-    # shortcut: o FCO é consolidado (inclui a parte dos minoritários) e o lucro do fallback é só
-    # dos controladores; descontar a fatia dos minoritários do FCO quando ela pesar (holdings).
+    info["caixa_base_consolidado_3a"] = base
+    if base is not None and base > 0:
+        fracao = fracao_controladores(e.serie)
+        info["fracao_controladores"] = fracao
+        if fracao is None:
+            return None, info, "sem fração dos controladores (lucro total <= 0 nos 3 anos)"
+        base *= fracao
+        info["caixa_base_3a"] = base
     if base is None or base <= 0:
         base = media(e.serie, _lucro, ANOS_MEDIA)
         info["lucro_medio_3a"] = base
@@ -318,9 +338,13 @@ def nota_valuation(
         faixas = sub.faixas_margem if nome == "margem_seguranca_dcf" else None
         s = nota_subcriterio(nome, sub, {chave: valor}, faixas)
         subs.append(replace(s, valores={**s.valores, **info}, motivo=motivo or s.motivo))
-    margem = next(
-        (s.valores.get("margem_seguranca") for s in subs if s.nome == "margem_seguranca_dcf"), None
-    )
+    dcf = next((s.valores for s in subs if s.nome == "margem_seguranca_dcf"), {})
+    if "crescimento_sem_historico" in dcf:
+        alertas.append(
+            "crescimento_sem_historico: sem CAGR da receita em 5 anos (< 6 DFPs ou receita <= 0); "
+            f"DCF com o piso de {p.crescimento_minimo:.0%} nos anos 1-5"
+        )
+    margem = dcf.get("margem_seguranca")
     if margem is not None and margem > Decimal(str(rubrica.margem_armadilha)):
         alertas.append(
             f"margem de segurança {margem:.0%} > {rubrica.margem_armadilha:.0%}: barato demais "
