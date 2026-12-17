@@ -2,8 +2,9 @@
 
 Cenário base (não financeira, 6 DFPs iguais de 2020 a 2025, 100 ações, preço 10):
 - k = (1 + 5% NTN-B + 5% prêmio) x (1 + 0% IPCA) - 1 = 10%; g = 0%; receita constante -> CAGR 0.
-- caixa base = FCO 250 - (EBITDA 250 - EBIT 200) = 200; com crescimento 0 o DCF vale 200 / 10% =
-  2000; acionista = 2000 - dívida 600 + caixa 100 = 1500; preço justo 15; margem 50% -> 10.
+- caixa base = FCO 250 - (EBITDA 250 - EBIT 200) - arrendamento 50 = 150; com crescimento 0 o
+  DCF ao acionista vale 150 / 10% = 1500 (sem mexer em dívida e caixa); preço justo 15;
+  margem 50% -> 10.
 - P/L atual = 1000 / 100 = 10; histórico: 8 meses a P/L 8 e 32 a P/L 12 -> percentil 20 -> 9.
 - pares 14, 15, 16: mediana 15, 10/15 - 1 = -33% -> 9.
 - earnings yield 100/1000 = 10% - 5% = 5 p.p. -> 8.
@@ -42,6 +43,7 @@ def _ano(**mudancas: Any) -> Fundamentos:
         "divida_bruta": D(600),
         "caixa": D(100),
         "fco": D(250),
+        "arrendamento_pago": D(50),
     }
     base.update(mudancas)
     receita = base.pop("receita", D(1000))
@@ -52,9 +54,10 @@ def _ano(**mudancas: Any) -> Fundamentos:
 
 
 def _meses(precos: list[int]) -> list[tuple[date, Decimal]]:
-    """Fins de mês a partir de abr/2022 (DFP disponível: 2021 a 2024, todos com lucro 100)."""
+    """Valor de mercado (P/L x lucro 100) nos fins de mês a partir de abr/2022 (DFP disponível:
+    2021 a 2024)."""
     meses = [(2022 + (3 + i) // 12, (3 + i) % 12 + 1) for i in range(len(precos))]
-    return [(date(a, m, 28), D(p)) for (a, m), p in zip(meses, precos, strict=True)]
+    return [(date(a, m, 28), D(p) * 100) for (a, m), p in zip(meses, precos, strict=True)]
 
 
 HISTORICO = _meses([8] * 8 + [12] * 32)
@@ -68,7 +71,7 @@ def _entrada(serie: list[Fundamentos] | None = None, **kw: Any) -> EntradaValuat
         "acoes": D(100),
         "juro_real_ntnb": D("0.05"),
         "ipca_longo": D(0),
-        "precos_mensais": HISTORICO,
+        "valor_mercado_mensal": HISTORICO,
         "pares": PARES,
         "dividendos_pagos": D(50),
     }
@@ -109,14 +112,14 @@ def test_um_subcriterio_faltando_renormaliza() -> None:
 
 
 def test_historico_faltando_fica_no_limite_de_70_por_cento() -> None:
-    n = _nota(_entrada(precos_mensais=()))
+    n = _nota(_entrada(valor_mercado_mensal=()))
     assert n.fracao_com_dado == D("0.7")
     assert n.nota is not None
     assert abs(n.nota - (D("3.5") + D("1.8") + D("1.2")) / D("0.7")) < EPS
 
 
 def test_dois_subcriterios_faltando_fica_sem_nota() -> None:
-    n = _nota(_entrada(precos_mensais=(), pares=()))  # sem histórico (30%) e sem pares (20%)
+    n = _nota(_entrada(valor_mercado_mensal=(), pares=()))  # sem histórico (30%) e sem pares (20%)
     assert [s.nome for s in n.subcriterios if s.nota is None] == [
         "multiplo_vs_historico",
         "multiplo_vs_pares",
@@ -142,20 +145,30 @@ def test_taxa_de_desconto_compoe_juro_real_premio_e_ipca() -> None:
 
 def test_dcf_com_caixa_de_manutencao() -> None:
     s = _sub(_nota(_entrada()), "margem_seguranca_dcf")
-    assert s.valores["fco_menos_depreciacao_3a"] == 200
+    assert s.valores["caixa_base_3a"] == 150
+    assert s.valores["anos_sem_arrendamento_3a"] == 0
     assert s.valores["crescimento_anos_1_5"] == 0
-    assert abs(s.valores["valor_firma"] - 2000) < EPS  # type: ignore[operator]
+    assert abs(s.valores["valor_acionista"] - 1500) < EPS  # type: ignore[operator]
     assert abs(s.valores["preco_justo"] - 15) < EPS  # type: ignore[operator]
     assert "lucro_medio_3a" not in s.valores
 
 
 def test_dcf_cai_para_o_lucro_quando_o_caixa_e_negativo() -> None:
-    # FCO 40 - depreciação 50 = -10 -> lucro médio 100 -> firma 1000 - 500 = 500 -> 5; margem -50%
+    # FCO 40 - depreciação 50 - arrendamento 50 = -60 -> lucro médio 100 -> 1000 -> 10; margem 0
     serie = [_ano(fco=D(40)) for _ in range(6)]
     s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")
     assert s.valores["lucro_medio_3a"] == 100
-    assert abs(s.valores["preco_justo"] - 5) < EPS  # type: ignore[operator]
-    assert s.nota == 1
+    assert abs(s.valores["preco_justo"] - 10) < EPS  # type: ignore[operator]
+    assert s.nota == 5
+
+
+def test_arrendamento_sem_dado_conta_zero_e_fica_registrado() -> None:
+    # caixa base 200 -> 2000 / 100 = 20
+    serie = [_ano(arrendamento_pago=None) for _ in range(6)]
+    s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")
+    assert s.valores["caixa_base_3a"] == 200
+    assert s.valores["anos_sem_arrendamento_3a"] == 3
+    assert abs(s.valores["preco_justo"] - 20) < EPS  # type: ignore[operator]
 
 
 def test_dcf_sem_dado_com_caixa_e_lucro_negativos() -> None:
@@ -171,12 +184,12 @@ def test_dcf_crescimento_limitado_ao_teto() -> None:
     serie = [_ano(receita=D(1000 + 400 * i)) for i in range(6)]
     s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")
     assert s.valores["crescimento_anos_1_5"] == D("0.15")
-    fluxos = [200 * D("1.15") ** t for t in range(1, 6)]
+    fluxos = [150 * D("1.15") ** t for t in range(1, 6)]
     firma = (
         sum(f / D("1.1") ** t for t, f in enumerate(fluxos, 1))
         + fluxos[-1] / D("0.1") / D("1.1") ** 5
     )
-    assert abs(s.valores["valor_firma"] - firma) < EPS  # type: ignore[operator]
+    assert abs(s.valores["valor_acionista"] - firma) < EPS  # type: ignore[operator]
 
 
 def test_dcf_sem_seis_dfps_fica_sem_dado() -> None:
@@ -237,20 +250,20 @@ def test_ano_do_dfp_disponivel_vira_em_abril() -> None:
 def test_percentil_e_bordas(abaixo: int, iguais: int, acima: int, esperado: D, nota: int) -> None:
     precos = [8] * abaixo + [10] * iguais + [12] * acima
     assert percentil(D(10), [D(p) for p in precos]) == esperado
-    s = _sub(_nota(_entrada(precos_mensais=_meses(precos))), "multiplo_vs_historico")
+    s = _sub(_nota(_entrada(valor_mercado_mensal=_meses(precos))), "multiplo_vs_historico")
     assert s.valores["percentil_5a"] == esperado
     assert s.nota == nota
 
 
 def test_historico_com_poucos_meses_fica_sem_dado() -> None:
-    s = _sub(_nota(_entrada(precos_mensais=_meses([8] * 35))), "multiplo_vs_historico")
+    s = _sub(_nota(_entrada(valor_mercado_mensal=_meses([8] * 35))), "multiplo_vs_historico")
     assert s.situacao is Situacao.SEM_DADO
     assert s.valores["meses_validos"] == 35
 
 
 def test_meses_sem_dfp_disponivel_ficam_fora() -> None:
     fora = [(date(2021, 2, 26), D(1))]  # pede o DFP de 2019, que não está na série
-    s = _sub(_nota(_entrada(precos_mensais=fora + HISTORICO)), "multiplo_vs_historico")
+    s = _sub(_nota(_entrada(valor_mercado_mensal=fora + HISTORICO)), "multiplo_vs_historico")
     assert s.valores["meses_validos"] == 40
 
 
@@ -263,9 +276,9 @@ def test_lucro_negativo_usa_ev_ebitda() -> None:
 
 
 def test_multiplos() -> None:
-    m = multiplos(D(10), D(100), _ano())
+    m = multiplos(D(1000), _ano())
     assert m == Multiplos(p_l=D(10), ev_ebitda=D(6), p_vp=D(1000) / D(900))
-    assert multiplos(D(10), D(100), _ano(lucro=D(0), ebitda=D(0), pl=D(-1))) == Multiplos()
+    assert multiplos(D(1000), _ano(lucro=D(0), ebitda=D(0), pl=D(-1))) == Multiplos()
 
 
 # ------------------------------------------------------------------ pares

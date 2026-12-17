@@ -9,18 +9,20 @@ ajusta premissas e nota. Situações, renormalização e alertas iguais aos do F
    juro real + prêmio dá o retorno real exigido da ação; compor com o IPCA esperado o torna
    nominal, na mesma moeda dos fluxos (receita e caixa nominais). Perpetuidade g = IPCA longo
    (crescimento real zero). k <= g: sem_dado com alerta (a perpetuidade não converge).
-   - Não financeiras (DCF): caixa base = média 3 anos de FCO - depreciação (EBITDA - EBIT; capex
-     de manutenção ~ depreciação); se <= 0 ou sem dado, lucro médio 3 anos; se ainda <= 0,
-     sem_dado. Anos 1-5 crescem pelo CAGR nominal da receita em 5 anos, limitado às premissas;
-     depois, perpetuidade. Valor do acionista = valor presente - dívida bruta + caixa.
-     Simplificação (especificação do usuário): desconta pelo custo do capital próprio um fluxo
-     já depois dos juros (o FCO) e ainda subtrai a dívida, o que tende a subestimar o preço justo
-     de empresas endividadas.
+   - Não financeiras (DCF ao acionista): caixa base = média 3 anos de FCO - depreciação
+     (EBITDA - EBIT; capex de manutenção ~ depreciação) - arrendamento pago (IFRS 16 joga o
+     aluguel para o financiamento, fora do FCO; sem dado conta 0 e vai para `valores`); se <= 0
+     ou sem dado, lucro médio 3 anos; se ainda <= 0, sem_dado. Anos 1-5 crescem pelo CAGR
+     nominal da receita em 5 anos, limitado às premissas; depois, perpetuidade. FCO e lucro já
+     vêm depois dos juros (fluxo ao acionista), descontados pelo custo do capital próprio k:
+     preço justo = valor presente / ações, sem subtrair dívida nem somar caixa.
+     shortcut: empresa que classifica juros pagos no financiamento (opção do CPC 03) tem o caixa
+     base superestimado; descontar os juros pagos quando a DFC os trouxer separados.
    - Bancos e seguradoras (Gordon): P/VP justo = (ROE médio 3a - g) / (k - g); preço justo =
      P/VP justo x VPA.
-   Preço justo <= 0 (dívida maior que o valor da firma, ROE <= g) é sem_dado, não nota 1.
+   Gordon com ROE <= g (preço justo <= 0) é sem_dado, não nota 1.
 2. multiplo_vs_historico: percentil (0-100, mid-rank) do múltiplo atual entre os múltiplos de fim
-   de mês dos 5 anos de `precos_mensais`.
+   de mês dos 5 anos de `valor_mercado_mensal`.
 3. multiplo_vs_pares: múltiplo / mediana dos pares - 1 (negativo = desconto).
 4. rendimento_vs_renda_fixa: earnings yield (lucro / valor de mercado) - juro real da NTN-B. O
    dividend yield vai em `valores`, sem entrar na nota.
@@ -78,9 +80,11 @@ class EntradaValuation:
     shortcut: valor de mercado = ações totais x preço do ticker, mesmo com ON e PN de preços
     diferentes; usar o preço de cada classe quando a F3.2d tiver os dois.
     `juro_real_ntnb` e `ipca_longo`: frações ao ano (0.07 = 7%).
-    `precos_mensais`: (data, preço de fechamento do último pregão do mês), 5 anos, AJUSTADOS por
-    desdobramento, grupamento e bonificação (não por dividendos): o múltiplo do mês usa as ações
-    de hoje; preço bruto do COTAHIST quebra o percentil em qualquer desdobramento.
+    `valor_mercado_mensal`: (data, preço do último pregão do mês x ações em circulação vigentes
+    naquela data), 5 anos. Preço e ações andam juntos, então desdobramento e grupamento não
+    quebram o múltiplo com o preço bruto do COTAHIST.
+    shortcut: no mês de um desdobramento, as ações só mudam no próximo ITR/DFP, e o valor de
+    mercado fica defasado até lá; usar as ações da B3 (data do evento) quando houver a fonte.
     `pares`: múltiplos atuais dos outros ativos do setor (`multiplos`), sem o próprio.
     `dividendos_pagos`: dividendos + JCP pagos no último ano fechado, em R$ (positivo)."""
 
@@ -90,7 +94,7 @@ class EntradaValuation:
     acoes: Decimal | None
     juro_real_ntnb: Decimal | None
     ipca_longo: Decimal | None
-    precos_mensais: Sequence[tuple[date, Decimal]] = ()
+    valor_mercado_mensal: Sequence[tuple[date, Decimal]] = ()
     pares: Sequence[Multiplos] = ()
     dividendos_pagos: Decimal | None = None
 
@@ -107,10 +111,9 @@ class EntradaValuation:
 # ------------------------------------------------------------------ múltiplos
 
 
-def multiplos(preco: Decimal, acoes: Decimal, f: Fundamentos) -> Multiplos:
-    """P/L, EV/EBITDA e P/VP com o preço dado e o DFP `f` (EV = valor de mercado + dívida
+def multiplos(vm: Decimal, f: Fundamentos) -> Multiplos:
+    """P/L, EV/EBITDA e P/VP com o valor de mercado `vm` e o DFP `f` (EV = vm + dívida
     líquida)."""
-    vm = preco * acoes
     ev = None if f.divida_bruta is None or f.caixa is None else vm + f.divida_bruta - f.caixa
     return Multiplos(
         p_l=vm / f.lucro if f.lucro > 0 else None,
@@ -152,7 +155,7 @@ def taxa_desconto(juro_real: Decimal, premio: Decimal, ipca: Decimal) -> Decimal
 def _caixa_manutencao(f: Fundamentos) -> Decimal | None:
     if f.fco is None or f.ebitda is None or f.ebit is None:
         return None
-    return f.fco - (f.ebitda - f.ebit)
+    return f.fco - (f.ebitda - f.ebit) - (f.arrendamento_pago or 0)
 
 
 def _lucro(f: Fundamentos) -> Decimal:
@@ -188,24 +191,22 @@ def preco_justo(e: EntradaValuation, grupo: GrupoRubrica, p: PremissasValuation)
     )
     info["crescimento_anos_1_5"] = crescimento
     base = media(e.serie, _caixa_manutencao, ANOS_MEDIA)
-    info["fco_menos_depreciacao_3a"] = base
+    info["caixa_base_3a"] = base
+    info["anos_sem_arrendamento_3a"] = Decimal(
+        sum(1 for f in e.serie[-ANOS_MEDIA:] if f.arrendamento_pago is None)
+    )
     if base is None or base <= 0:
         base = media(e.serie, _lucro, ANOS_MEDIA)
         info["lucro_medio_3a"] = base
     if base is None or base <= 0:
-        return None, info, "caixa (FCO - depreciação) e lucro médios de 3 anos <= 0 ou sem dado"
-    if ultimo.divida_bruta is None or ultimo.caixa is None:
-        return None, info, "sem dívida bruta ou caixa no último DFP"
+        return None, info, "caixa base e lucro médios de 3 anos <= 0 ou sem dado"
     fluxo, presente = base, Decimal(0)
     for t in range(1, ANOS_PROJECAO + 1):
         fluxo *= 1 + crescimento
         presente += fluxo / (1 + k) ** t
     terminal = fluxo * (1 + g) / (k - g) / (1 + k) ** ANOS_PROJECAO
-    acionista = presente + terminal - ultimo.divida_bruta + ultimo.caixa
-    info |= {"valor_firma": presente + terminal, "valor_acionista": acionista}
-    if acionista <= 0:
-        return None, info, "valor do acionista <= 0 (dívida líquida maior que o valor da firma)"
-    return acionista / e.acoes, info, None
+    info["valor_acionista"] = presente + terminal
+    return (presente + terminal) / e.acoes, info, None
 
 
 def _margem(e: EntradaValuation, grupo: GrupoRubrica, p: PremissasValuation) -> Resultado:
@@ -215,9 +216,9 @@ def _margem(e: EntradaValuation, grupo: GrupoRubrica, p: PremissasValuation) -> 
 
 def _multiplo_atual(e: EntradaValuation, grupo: GrupoRubrica) -> tuple[str, Decimal] | str:
     """(tipo, múltiplo atual) pelo último DFP, ou o motivo de não haver."""
-    if e.acoes is None or not e.serie:
+    if e.valor_mercado is None or not e.serie:
         return "sem ações em circulação ou DFP"
-    atual = multiplos(e.preco, e.acoes, e.serie[-1])
+    atual = multiplos(e.valor_mercado, e.serie[-1])
     tipo = tipo_multiplo(grupo, atual)
     if tipo is None:
         return "sem P/L nem EV/EBITDA (lucro e EBITDA <= 0)"
@@ -227,18 +228,17 @@ def _multiplo_atual(e: EntradaValuation, grupo: GrupoRubrica) -> tuple[str, Deci
 
 def _historico(e: EntradaValuation, grupo: GrupoRubrica, minimo: int) -> Resultado:
     m = _multiplo_atual(e, grupo)
-    if isinstance(m, str) or e.acoes is None:
-        return None, {}, str(m)
+    if isinstance(m, str):
+        return None, {}, m
     tipo, atual = m
-    acoes = e.acoes
     por_ano = dict(zip(e.anos, e.serie, strict=True))
     # shortcut: múltiplo do mês com o lucro (EBITDA, PL) do último ANO fechado, não dos 12 meses
     # móveis; trocar por LTM quando a série tiver os ITRs.
     amostra = [
         v
-        for d, preco in e.precos_mensais
+        for d, vm in e.valor_mercado_mensal
         if (f := por_ano.get(ano_disponivel(d))) is not None
-        and (v := getattr(multiplos(preco, acoes, f), tipo)) is not None
+        and (v := getattr(multiplos(vm, f), tipo)) is not None
     ]
     info: dict[str, Decimal | None] = {tipo: atual, "meses_validos": Decimal(len(amostra))}
     if len(amostra) < minimo:
