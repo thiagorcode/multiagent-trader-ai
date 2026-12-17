@@ -75,7 +75,7 @@ def ler_ntnb_longa(conteudo: bytes) -> list[PontoMacro]:
             # REVISAR: regra do usuário (F3.2), vencimento mais longo do dia, sem fallback
             if dia not in longos or vencimento > longos[dia][0]:
                 longos[dia] = (vencimento, taxa)
-    except csv.Error as e:
+    except (csv.Error, UnicodeDecodeError) as e:
         raise ErroFonte(f"Tesouro Direto: CSV inválido: {e}") from e
     if not longos:
         raise ErroFonte(f"Tesouro Direto: nenhuma linha de {TITULO}")

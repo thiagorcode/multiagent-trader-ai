@@ -117,3 +117,11 @@ def test_coleta_idempotente_no_banco(banco: BancoTeste) -> None:
         (date(2026, 12, 16), Decimal("7.13")),
     ]
     assert sucesso == 2
+
+
+def test_bytes_que_nao_sao_utf8_viram_erro_da_fonte() -> None:
+    # sem isso o UnicodeDecodeError escapa do executar_coleta e derruba o job diário
+    with pytest.raises(ErroFonte):
+        ler_ntnb_longa(
+            b"\xff\xfe" + CSV.encode("latin-1") + "Tesouro IPCA+ Ação;é\n".encode("latin-1")
+        )
