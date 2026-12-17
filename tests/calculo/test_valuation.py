@@ -192,6 +192,21 @@ def test_fracao_usa_so_anos_com_lucro_total_positivo() -> None:
     assert s.valores["fracao_controladores"] == D("0.35")
 
 
+def test_fracao_fora_de_0_1_e_limitada_com_alerta() -> None:
+    # 100/50 = 2 -> 1; -50/100 = -0,5 -> 0; 100/100 = 1 -> média (1 + 0 + 1) / 3
+    serie = [_ano() for _ in range(3)] + [
+        _ano(lucro_total=D(50)),
+        _ano(lucro=D(-50), lucro_total=D(100)),
+        _ano(),
+    ]
+    n = _nota(_entrada(serie))
+    s = _sub(n, "margem_seguranca_dcf")
+    assert s.valores["fracao_controladores"] == D(2) / 3
+    fora = [a for a in n.alertas if "fora de [0, 1]" in a]
+    assert len(fora) == 2
+    assert "= 2.00" in fora[0] and "= -0.50" in fora[1]
+
+
 def test_sem_ano_com_lucro_total_positivo_fica_sem_dado() -> None:
     serie = [_ano(lucro_total=D(-50)) for _ in range(6)]
     s = _sub(_nota(_entrada(serie)), "margem_seguranca_dcf")

@@ -183,9 +183,14 @@ def _lucro(f: Fundamentos) -> Decimal:
     return f.lucro
 
 
+def _fracoes_brutas(serie: Sequence[Fundamentos]) -> list[Decimal]:
+    return [f.lucro / f.lucro_total for f in serie[-ANOS_MEDIA:] if f.lucro_total > 0]
+
+
 def fracao_controladores(serie: Sequence[Fundamentos]) -> Decimal | None:
-    """Média de lucro / lucro total nos últimos 3 anos com lucro total > 0 (None se nenhum)."""
-    fracoes = [f.lucro / f.lucro_total for f in serie[-ANOS_MEDIA:] if f.lucro_total > 0]
+    """Média de lucro / lucro total nos últimos 3 anos com lucro total > 0 (None se nenhum),
+    cada ano limitado a [0, 1] (fora disso o dado é estranho: alerta em `nota_valuation`)."""
+    fracoes = [min(max(v, Decimal(0)), Decimal(1)) for v in _fracoes_brutas(serie)]
     return sum(fracoes, Decimal(0)) / len(fracoes) if fracoes else None
 
 
@@ -344,6 +349,13 @@ def nota_valuation(
             "crescimento_sem_historico: sem CAGR da receita em 5 anos (< 6 DFPs ou receita <= 0); "
             f"DCF com o piso de {p.crescimento_minimo:.0%} nos anos 1-5"
         )
+    if "fracao_controladores" in dcf:
+        alertas += [
+            f"lucro dos controladores / lucro total = {v:.2f} fora de [0, 1] (limitado): "
+            "conferir o DFP"
+            for v in _fracoes_brutas(entrada.serie)
+            if not 0 <= v <= 1
+        ]
     margem = dcf.get("margem_seguranca")
     if margem is not None and margem > Decimal(str(rubrica.margem_armadilha)):
         alertas.append(
