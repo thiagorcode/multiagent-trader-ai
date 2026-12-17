@@ -118,10 +118,25 @@ valuation:
       peso: 0.20
       metrica: "Desconto/prêmio vs mediana do setor, ajustado pela nota fundamentalista"
       regra: "Empresa melhor que os pares pode negociar com prêmio sem perder nota."
+      # múltiplo / mediana dos pares − 1: negativo = desconto (−30% = 30% mais barato que os pares)
+      faixas: { "<=-30%": 9, "-30 a -10%": 7, "-10 a 10%": 5, "10-30%": 3, ">30%": 1 }
     rendimento_vs_renda_fixa:
       peso: 0.15
       metrica: "Earnings yield (1/PL) e dividend yield vs juro real da NTN-B"
+      # earnings yield − juro real da NTN-B (p.p.); o dividend yield é informado, não entra na nota
+      faixas: { ">=5%": 8, "2-5%": 5, "<2%": 2 }
       ancoras: { 8: "earnings yield >= NTN-B real + 5 p.p.", 5: "+2 a +5 p.p.", 2: "abaixo de +2 p.p." }
+  # Nota calculada (calculo.valuation): mesma renormalização do fundamentalista. Com estes pesos,
+  # só o DCF sem dado (0.35) já deixa o valuation sem nota (0.65 < 0.7).
+  fracao_minima_com_dado: 0.7   # REVISAR
+  # Premissas padrão do DCF/Gordon; a IA (F4) passa outras por cenário.
+  premissas:
+    premio_risco: 0.05          # REVISAR: prêmio de risco da ação sobre a NTN-B
+    crescimento_minimo: 0.0     # REVISAR: piso do CAGR nominal da receita (anos 1-5)
+    crescimento_maximo: 0.15    # REVISAR: teto do CAGR nominal da receita (anos 1-5)
+  minimo_pares: 3               # REVISAR: pares do setor com múltiplo válido para comparar
+  minimo_meses_historico: 36    # REVISAR: meses com múltiplo válido (de 60) para o percentil
+  margem_armadilha: 0.60        # alerta "barato demais" acima desta margem de segurança
   alertas:
     - "Barato demais (margem > 60%) costuma ser armadilha: exigir explicação do porquê o mercado discorda."
     - "Resultado não recorrente distorce P/L: usar lucro ajustado quando houver."

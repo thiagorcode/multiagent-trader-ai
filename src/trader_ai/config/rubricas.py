@@ -88,8 +88,27 @@ class RubricaFundamentalista(Modelo):
     fracao_minima_com_dado: Fracao
 
 
+class PremissasValuation(Modelo):
+    """Premissas do preço justo (calculo.valuation). O YAML traz as padrão; a F4 passa outras."""
+
+    premio_risco: float  # sobre o juro real da NTN-B (fração)
+    crescimento_minimo: float  # limites do CAGR nominal da receita nos anos 1-5 (fração)
+    crescimento_maximo: float
+
+    @model_validator(mode="after")
+    def _limites_ordenados(self) -> Self:
+        if self.crescimento_minimo > self.crescimento_maximo:
+            raise ValueError("crescimento_minimo maior que crescimento_maximo")
+        return self
+
+
 class RubricaValuation(GrupoSubcriterios):
     alertas: tuple[str, ...]
+    fracao_minima_com_dado: Fracao
+    premissas: PremissasValuation
+    minimo_pares: PositiveInt
+    minimo_meses_historico: PositiveInt
+    margem_armadilha: PositiveFloat
 
 
 class NotaSetorCalculada(Modelo):

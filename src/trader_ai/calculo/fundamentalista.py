@@ -17,7 +17,7 @@ a_interpretar), a nota é None com alerta.
 Subcritério com mais de um indicador (crescimento: receita e lucro) = média das notas dos que têm
 dado. REVISAR: convenção provisória, a rubrica não diz como combinar.
 
-Valuation (F3.2) ainda não existe: só o Fundamentalista é calculado aqui.
+`nota_subcriterio` e `agregar` são as mesmas do Valuation (`calculo.valuation`).
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -40,7 +40,7 @@ from trader_ai.calculo.indicadores import (
     roic,
 )
 from trader_ai.calculo.reguas import faixa_do_valor, interpretar_faixas
-from trader_ai.config.rubricas import RubricaFundamentalista, Subcriterio
+from trader_ai.config.rubricas import Faixas, RubricaFundamentalista, Subcriterio
 from trader_ai.interfaces import MetricaPrudencial
 
 ANOS_MEDIA = 3  # "ROIC/ROE médio 3 anos", "soma de 3 anos" (rubrica)
@@ -95,17 +95,22 @@ class EntradaFundamentalista:
     prudencial_antes: Collection[MetricaPrudencial] = ()
 
     def __post_init__(self) -> None:
-        if len(self.anos) != len(self.serie):
-            raise ValueError(f"{len(self.serie)} DFPs para {len(self.anos)} anos")
-        esperado = list(range(self.anos[0], self.anos[0] + len(self.anos))) if self.anos else []
-        if list(self.anos) != esperado:
-            raise ValueError(f"DFPs fora de ordem ou com ano faltando: {list(self.anos)}")
+        checar_anos(self.serie, self.anos)
 
     def alertas(self) -> list[str]:
         ultimo = self.anos[-1] if self.anos else None
         if self.ano_esperado is None or ultimo == self.ano_esperado:
             return []
         return [f"último DFP é de {ultimo or 'nenhum ano'}, esperado {self.ano_esperado}"]
+
+
+def checar_anos(serie: Sequence[Fundamentos], anos: Sequence[int]) -> None:
+    """ValueError se `anos` não tiver o tamanho da série ou não for consecutivo e crescente."""
+    if len(anos) != len(serie):
+        raise ValueError(f"{len(serie)} DFPs para {len(anos)} anos")
+    esperado = list(range(anos[0], anos[0] + len(anos))) if anos else []
+    if list(anos) != esperado:
+        raise ValueError(f"DFPs fora de ordem ou com ano faltando: {list(anos)}")
 
 
 Valores = Callable[[EntradaFundamentalista], dict[str, Decimal | None]]
@@ -167,15 +172,17 @@ INDICADORES: dict[tuple[GrupoRubrica, str], Valores] = {
 }
 
 
-def _subcriterio(
-    nome: str, sub: Subcriterio, valores: dict[str, Decimal | None]
+def nota_subcriterio(
+    nome: str, sub: Subcriterio, valores: dict[str, Decimal | None], faixas: Faixas | None = None
 ) -> NotaSubcriterio:
+    """Aplica a régua (`faixas`, padrão `sub.faixas`) a cada valor e tira a média das notas."""
+    faixas = sub.faixas if faixas is None else faixas
     n = NotaSubcriterio(nome, Decimal(str(sub.peso)), sub.metrica, valores, Situacao.SEM_DADO)
-    if not sub.faixas:
+    if not faixas:
         if sub.ancoras:
             return replace(n, situacao=Situacao.A_INTERPRETAR)
         return replace(n, situacao=Situacao.SEM_REGUA, motivo="rubrica sem faixas nem âncoras")
-    regua = interpretar_faixas(sub.faixas)
+    regua = interpretar_faixas(faixas)
     casadas = {k: faixa_do_valor(regua, v) for k, v in valores.items() if v is not None}
     n = replace(n, faixas={k: f.rotulo for k, f in casadas.items()})
     vetos = [f"{k} {f.rotulo}" for k, f in casadas.items() if f.nota is None]
@@ -211,7 +218,7 @@ def nota_fundamentalista(
         indicador = INDICADORES.get((grupo, nome))
         if indicador is None:
             raise ValueError(f"subcritério {grupo.value}.{nome} da rubrica sem indicador no código")
-        s = _subcriterio(nome, sub, indicador(entrada))
+        s = nota_subcriterio(nome, sub, indicador(entrada))
         if (
             nome == "endividamento"
             and entrada.serie
@@ -228,6 +235,16 @@ def nota_fundamentalista(
         for s in subs
         if s.situacao is Situacao.SEM_REGUA
     ]
+    nota, fracao, sem_nota = agregar(subs, rubrica.fracao_minima_com_dado)
+    return NotaCalculada(grupo, tuple(subs), nota, fracao, tuple(alertas + sem_nota))
+
+
+def agregar(
+    subs: Sequence[NotaSubcriterio], fracao_minima: float
+) -> tuple[Decimal | None, Decimal, list[str]]:
+    """Média ponderada das notas, renormalizada pelo peso com nota -> (nota, fração com dado,
+    alertas). Abaixo de `fracao_minima` do peso com régua, a nota é None com alerta."""
+    alertas: list[str] = []
     com_regua = [s for s in subs if s.situacao is not Situacao.A_INTERPRETAR]
     # shortcut: subcritério em VETO fica fora da média (conta como sem nota): o ativo já sai pelo
     # veto; dar nota a ele quando o dashboard mostrar a nota de ativos vetados.
@@ -236,13 +253,13 @@ def nota_fundamentalista(
     peso_nota = sum((s.peso for s in com_nota), Decimal(0))
     fracao = peso_nota / peso_regua if peso_regua else Decimal(0)
     nota = None
-    if com_nota and fracao >= Decimal(str(rubrica.fracao_minima_com_dado)):
+    if com_nota and fracao >= Decimal(str(fracao_minima)):
         nota = sum((s.peso * s.nota for s in com_nota if s.nota is not None), Decimal(0))
         nota /= peso_nota
     else:
         faltam = [s.nome for s in com_regua if s.nota is None]
         alertas.append(
             f"nota calculada sem valor: só {fracao:.0%} do peso com dado "
-            f"(mínimo {rubrica.fracao_minima_com_dado:.0%}); faltam {', '.join(faltam)}"
+            f"(mínimo {fracao_minima:.0%}); faltam {', '.join(faltam)}"
         )
-    return NotaCalculada(grupo, tuple(subs), nota, fracao, tuple(alertas))
+    return nota, fracao, alertas
