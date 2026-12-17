@@ -30,6 +30,11 @@ Uso pessoal. O sistema apoia a decisão e **nunca executa ordens**.
 4. **`notion-tarefas`** atualiza a tarefa no Notion, recebendo o que foi feito e a evidência
    (comandos rodados, resultados, commit). Ele é o único que edita tarefas no Notion.
 
+**Antes de levar ao usuário** qualquer problema, decisão pendente, achado do crítico ou explicação
+técnica, a sessão principal passa o texto pelo **`explicador`**. Ele destaca o que importa e
+reescreve para quem investe e conhece fundamentos básicos, mas não é do mercado. Ele não muda
+fatos nem opções; o que ele marcar em "⚠️ Conferir" a sessão principal resolve antes de enviar.
+
 ## Git (branches, commits e a trava da main)
 
 - **`develop`** é a branch de integração. Toda tarefa nasce dela: `git switch develop` e
