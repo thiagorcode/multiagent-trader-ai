@@ -23,6 +23,7 @@ class IndicadorMacro(StrEnum):
     INADIMPLENCIA = "inadimplencia"  # % da carteira de crédito com atraso > 90 dias
     FED_FUNDS = "fed_funds"  # % a.a. (FRED)
     TREASURY_10A = "treasury_10a"  # % a.a. (FRED)
+    NTNB_JURO_REAL_LONGO = "ntnb_juro_real_longo"  # % a.a. real, taxa de compra (Tesouro Direto)
 
 
 @dataclass(frozen=True, slots=True)

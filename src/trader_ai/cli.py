@@ -85,6 +85,19 @@ def _coletar_macro(args: argparse.Namespace) -> int:
     return _executar_coleta(args, coletar)
 
 
+def _coletar_ntnb(args: argparse.Namespace) -> int:
+    """Comando próprio (não dentro de coletar-macro): outra fonte, com outro nome em `coletas`,
+    e `--indicador` do coletar-macro só conhece as séries do SGS."""
+    from trader_ai.coletor.macro import coletar_macro
+    from trader_ai.coletor.tesouro_direto import INDICADOR, FonteTesouroDireto
+
+    def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
+        fonte = FonteTesouroDireto(http)
+        return coletar_macro(fonte, "tesouro_direto", engine, [INDICADOR], args.desde, date.today())
+
+    return _executar_coleta(args, coletar)
+
+
 def _coletar_focus(args: argparse.Namespace) -> int:
     from trader_ai.coletor.bcb_focus import INDICADORES, FonteBcbFocus
     from trader_ai.coletor.focus import coletar_focus
@@ -150,8 +163,8 @@ PENDENTES_DIARIO = {
 
 
 def _atualizar_diario(args: argparse.Namespace) -> int:
-    """Job diário: preços, composição dos índices, séries do SGS, benchmarks e a conferência de
-    calendário (todo pregão do IBOV tem preço), nessa ordem.
+    """Job diário: preços, composição dos índices, séries do SGS, NTN-B, benchmarks e a
+    conferência de calendário (todo pregão do IBOV tem preço), nessa ordem.
     Cada alvo tem sua transação: um que falha não impede os outros (exit 1 no fim)."""
     from trader_ai.coletor.b3_benchmarks import FonteB3Benchmarks
     from trader_ai.coletor.b3_cotahist import FonteB3Cotahist
@@ -161,6 +174,8 @@ def _atualizar_diario(args: argparse.Namespace) -> int:
     from trader_ai.coletor.indices import coletar_indices
     from trader_ai.coletor.macro import coletar_macro
     from trader_ai.coletor.precos import coletar_precos
+    from trader_ai.coletor.tesouro_direto import INDICADOR as NTNB
+    from trader_ai.coletor.tesouro_direto import FonteTesouroDireto
 
     def coletar(http: ClienteHttp, engine: Engine) -> list[ResultadoColeta]:
         # "Hoje" da B3, não do servidor: rodando em UTC (ex.: GitHub Actions) depois das 21h,
@@ -172,6 +187,9 @@ def _atualizar_diario(args: argparse.Namespace) -> int:
             *coletar_precos(FonteB3Cotahist(http), "b3_cotahist", engine, cinco_anos, hoje),
             *coletar_indices(FonteB3Indices(http), "b3_indices", engine, list(IndiceB3), hoje),
             *coletar_macro(sgs, "bcb_sgs", engine, sorted(sgs.suporta()), date(2010, 1, 1), hoje),
+            *coletar_macro(
+                FonteTesouroDireto(http), "tesouro_direto", engine, [NTNB], date(2010, 1, 1), hoje
+            ),
             *coletar_benchmarks(
                 FonteB3Benchmarks(http), "b3_indices_historico", sgs, "bcb_sgs", engine,
                 list(IndiceB3), cinco_anos, hoje,
@@ -396,6 +414,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--timeout", type=float, default=30.0, help="segundos por chamada HTTP")
     p.set_defaults(executar=_coletar_macro)
 
+    p = sub.add_parser(
+        "coletar-ntnb", help="juro real da NTN-B mais longa (Tesouro Direto) p/ o banco"
+    )
+    p.add_argument("--desde", type=date.fromisoformat, default=date(2010, 1, 1))
+    p.add_argument("--timeout", type=float, default=60.0, help="segundos por chamada HTTP")
+    p.set_defaults(executar=_coletar_ntnb)
+
     p = sub.add_parser("coletar-focus", help="coleta expectativas do Boletim Focus para o banco")
     p.add_argument("--desde", type=date.fromisoformat, default=date(2010, 1, 1))
     p.add_argument("--indicador", action="append", help="repita para vários; padrão: todos")
@@ -454,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser(
         "atualizar-diario",
-        help="job diário: preços, índices, SGS e benchmarks (IBOV, SMLL, IDIV, CDI)",
+        help="job diário: preços, índices, SGS, NTN-B e benchmarks (IBOV, SMLL, IDIV, CDI)",
     )
     p.add_argument("--timeout", type=float, default=120.0, help="segundos por chamada HTTP")
     p.set_defaults(executar=_atualizar_diario)
