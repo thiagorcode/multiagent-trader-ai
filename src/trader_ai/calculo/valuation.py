@@ -53,6 +53,7 @@ from trader_ai.config.rubricas import PremissasValuation, RubricaValuation
 ANOS_PROJECAO = 5  # "DCF simplificado (5 anos + perpetuidade)"
 ANOS_CRESCIMENTO = 5  # CAGR da receita em 5 anos (6 DFPs)
 ANOS_MEDIA = 3  # caixa base, lucro e ROE médios de 3 anos
+LIMITE_TAXA = Decimal("0.5")  # juro/IPCA em fração; 7.22 (%, como no banco) é erro de unidade
 MES_DFP_DISPONIVEL = 4  # prazo da CVM para o DFP: 31/mar; a partir de abril o do ano anterior vale
 
 
@@ -102,6 +103,12 @@ class EntradaValuation:
         checar_anos(self.serie, self.anos)
         if self.preco <= 0 or (self.acoes is not None and self.acoes <= 0):
             raise ValueError(f"preço {self.preco} e ações {self.acoes} precisam ser > 0")
+        for nome, taxa in (
+            ("juro_real_ntnb", self.juro_real_ntnb),
+            ("ipca_longo", self.ipca_longo),
+        ):
+            if taxa is not None and not -LIMITE_TAXA < taxa < LIMITE_TAXA:
+                raise ValueError(f"{nome} {taxa} fora de (-0.5; 0.5): passe fração, não % (7.22)")
 
     @property
     def valor_mercado(self) -> Decimal | None:
@@ -117,7 +124,8 @@ def multiplos(vm: Decimal, f: Fundamentos) -> Multiplos:
     ev = None if f.divida_bruta is None or f.caixa is None else vm + f.divida_bruta - f.caixa
     return Multiplos(
         p_l=vm / f.lucro if f.lucro > 0 else None,
-        ev_ebitda=ev / f.ebitda if ev is not None and f.ebitda and f.ebitda > 0 else None,
+        # EV <= 0 (caixa maior que valor de mercado + dívida): múltiplo sem sentido
+        ev_ebitda=ev / f.ebitda if ev and ev > 0 and f.ebitda and f.ebitda > 0 else None,
         p_vp=vm / f.patrimonio_liquido if f.patrimonio_liquido > 0 else None,
     )
 
@@ -195,6 +203,8 @@ def preco_justo(e: EntradaValuation, grupo: GrupoRubrica, p: PremissasValuation)
     info["anos_sem_arrendamento_3a"] = Decimal(
         sum(1 for f in e.serie[-ANOS_MEDIA:] if f.arrendamento_pago is None)
     )
+    # shortcut: o FCO é consolidado (inclui a parte dos minoritários) e o lucro do fallback é só
+    # dos controladores; descontar a fatia dos minoritários do FCO quando ela pesar (holdings).
     if base is None or base <= 0:
         base = media(e.serie, _lucro, ANOS_MEDIA)
         info["lucro_medio_3a"] = base
@@ -256,6 +266,8 @@ def _pares(e: EntradaValuation, grupo: GrupoRubrica, minimo: int) -> Resultado:
     if len(valores) < minimo:
         return None, info, f"só {len(valores)} pares com {tipo} válido (mínimo {minimo})"
     mediana = statistics.median(valores)
+    if mediana <= 0:  # só com EV/EBITDA; P/L e P/VP de pares já são > 0
+        return None, info, f"mediana dos pares {mediana} <= 0"
     info["mediana_pares"] = mediana
     return atual / mediana - 1, info, None
 
@@ -306,10 +318,6 @@ def nota_valuation(
         faixas = sub.faixas_margem if nome == "margem_seguranca_dcf" else None
         s = nota_subcriterio(nome, sub, {chave: valor}, faixas)
         subs.append(replace(s, valores={**s.valores, **info}, motivo=motivo or s.motivo))
-    if entrada.juro_real_ntnb is not None and entrada.ipca_longo is not None:
-        k = taxa_desconto(entrada.juro_real_ntnb, Decimal(str(p.premio_risco)), entrada.ipca_longo)
-        if k <= entrada.ipca_longo:
-            alertas.append(f"taxa de desconto {k:.2%} <= perpetuidade: preço justo sem valor")
     margem = next(
         (s.valores.get("margem_seguranca") for s in subs if s.nome == "margem_seguranca_dcf"), None
     )

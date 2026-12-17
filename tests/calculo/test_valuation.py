@@ -198,12 +198,13 @@ def test_dcf_sem_seis_dfps_fica_sem_dado() -> None:
     assert s.motivo is not None and "CAGR" in s.motivo
 
 
-def test_taxa_menor_ou_igual_ao_crescimento_fica_sem_dado_com_alerta() -> None:
+def test_taxa_menor_ou_igual_ao_crescimento_fica_sem_dado_com_motivo() -> None:
     # k = (1 + 5% - 6%) x 1,04 - 1 = 2,96% <= g = 4%
     n = _nota(_entrada(ipca_longo=D("0.04")), premio_risco=-0.06)
     s = _sub(n, "margem_seguranca_dcf")
     assert s.situacao is Situacao.SEM_DADO
-    assert any("taxa de desconto" in a for a in n.alertas)
+    assert s.motivo is not None and "taxa de desconto 2.96% <= crescimento" in s.motivo
+    assert not any("taxa de desconto" in a for a in n.alertas)  # sem alerta duplicado
 
 
 def test_gordon_para_banco() -> None:
@@ -275,6 +276,23 @@ def test_lucro_negativo_usa_ev_ebitda() -> None:
     assert "p_l" not in s.valores
 
 
+def test_ev_negativo_nao_tem_ev_ebitda() -> None:
+    # EV = 100 + 0 - 500 = -400 (caixa maior que valor de mercado + dívida)
+    m = multiplos(D(100), _ano(divida_bruta=D(0), caixa=D(500)))
+    assert m.ev_ebitda is None
+    assert m.p_l == 1
+
+
+@pytest.mark.parametrize("campo", ["juro_real_ntnb", "ipca_longo"])
+def test_taxa_em_percentual_e_erro_de_unidade(campo: str) -> None:
+    for invalido in (D("7.22"), D("-0.5")):
+        kw: dict[str, Any] = {campo: invalido}
+        with pytest.raises(ValueError, match="fora de"):
+            _entrada(**kw)
+    valido: dict[str, Any] = {campo: D("0.4999")}
+    _entrada(**valido)
+
+
 def test_multiplos() -> None:
     m = multiplos(D(1000), _ano())
     assert m == Multiplos(p_l=D(10), ev_ebitda=D(6), p_vp=D(1000) / D(900))
@@ -297,6 +315,15 @@ def test_multiplos() -> None:
 def test_pares(pares: list[int | D], nota: int) -> None:
     s = _sub(_nota(_entrada(pares=[Multiplos(p_l=D(p)) for p in pares])), "multiplo_vs_pares")
     assert s.nota == nota
+
+
+def test_pares_com_mediana_zero_ficam_sem_dado() -> None:
+    # lucro <= 0 -> EV/EBITDA 6; pares EV/EBITDA -1, 0, 1 (montados à mão): mediana 0
+    serie = [_ano() for _ in range(5)] + [_ano(lucro=D(-10))]
+    pares = [Multiplos(ev_ebitda=D(v)) for v in (-1, 0, 1)]
+    s = _sub(_nota(_entrada(serie, pares=pares)), "multiplo_vs_pares")
+    assert s.situacao is Situacao.SEM_DADO
+    assert s.motivo is not None and "mediana" in s.motivo
 
 
 def test_pares_insuficientes_contam_so_os_com_o_mesmo_multiplo() -> None:
