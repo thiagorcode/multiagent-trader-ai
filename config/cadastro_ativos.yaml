@@ -19,15 +19,14 @@
 #   3. setor_cvm[X] quando SETOR_ATIV = "Emp. Adm. Part. - X" (holding do setor X)
 #   Sem nenhum: o ativo fica no universo com setor vazio e o motivo (nada é inventado).
 #
-# Fora do mapa de propósito (sem setor equivalente na matriz; aparecem como "sem setor"):
-#   Bebidas e Fumo (ABEV3), Brinquedos e Lazer (SMFT3), Hospedagem e Turismo (CVCB3),
-#   Petroquímicos e Borracha (UNIP6), Bolsas de Valores (B3SA3),
-#   Emp. Adm. Part. - Intermediação Financeira (ITSA4), Emp. Adm. Part. - Sem Setor Principal (GGPS3).
+# Setores CVM sem equivalente na matriz (Bebidas e Fumo, Brinquedos e Lazer, Hospedagem e Turismo,
+# Petroquímicos e Borracha, Bolsas de Valores, holdings) são mapeados por ticker em setor_por_ticker,
+# em setores neutros (decisão 17/12). Empresa nova nesses setores CVM fica sem setor até ser mapeada.
 versao: 1
 
 setor_cvm:
   "Bancos": Bancos
-  "Seguradoras e Corretoras": Seguradoras          # QUAL3 (corretora) tem override sem setor
+  "Seguradoras e Corretoras": Seguradoras          # QUAL3 (administradora de benefícios): override Servicos
   "Petróleo e Gás": Petroleo_Gas
   "Extração Mineral": Mineracao
   "Metalurgia e Siderurgia": Siderurgia
