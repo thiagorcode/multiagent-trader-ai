@@ -70,7 +70,10 @@ setor_por_ticker:                                  # REVISAR: todos
   # Setores novos, sensibilidade neutra até revisão (decisão do usuário 17/12)
   ABEV3: Consumo_Basico
   B3SA3: Servicos_Financeiros
-  ITSA4: Holdings                                   # holding do Itaú
+  # Holdings (regra do usuário 17/12): setor da participação com mais exposição; só fica em
+  # Holdings quando for muito diversificada.
+  ITSA4: Bancos                                     # Itaúsa: maior parte do valor é o Itaú
+  CSAN3: Holdings                                   # Cosan: Rumo, Raízen, Compass, Moove, Radar (diversificada)
   CVCB3: Turismo_Lazer
   SMFT3: Turismo_Lazer
   GGPS3: Servicos
